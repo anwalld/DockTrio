@@ -72,6 +72,8 @@ struct AppGroupsSettings: View {
     @ObservedObject var localization: Localization
     var statusStore: SystemStatusStore? = nil
     var previewIsDark: Binding<Bool>? = nil
+    var onOpenMainIcon: (() -> Void)? = nil
+    var onOpenMainColors: (() -> Void)? = nil
 
     @Environment(\.settingsSearchReveal) private var revealRequest
     @Environment(\.displayScale) private var displayScale
@@ -247,17 +249,23 @@ struct AppGroupsSettings: View {
                             }
 
                             // Trio's own main menu-bar icon rendered at `store.iconSize` for direct 1:1 visual comparison.
-                            VStack(spacing: 2) {
-                                if let mainImage = trioMainIconPreviewImage(appearance: appearance, scale: scale) {
-                                    Image(nsImage: mainImage)
-                                        .interpolation(.high)
+                            Button {
+                                onOpenMainIcon?()
+                            } label: {
+                                VStack(spacing: 2) {
+                                    if let mainImage = trioMainIconPreviewImage(appearance: appearance, scale: scale) {
+                                        Image(nsImage: mainImage)
+                                            .interpolation(.high)
+                                    }
+                                    Text("\(localization.string(.menuBarGroupsMainIcon)) · \(Int(store.iconSize.rounded()))pt")
+                                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(fgColor.opacity(0.68))
                                 }
-                                Text("\(localization.string(.menuBarGroupsMainIcon)) · \(Int(store.iconSize.rounded()))pt")
-                                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(fgColor.opacity(0.68))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 4)
                             }
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 4)
+                            .buttonStyle(.plain)
+                            .help(localization.string(.settingsTabAppIcon))
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -397,6 +405,8 @@ struct AppGroupsSettings: View {
                 GridItem(.adaptive(minimum: 240), spacing: 16),
             ]
             LazyVGrid(columns: columns, spacing: 16) {
+                mainIconOverviewCard
+
                 ForEach(store.appStatusGroups.icons) { icon in
                     let output = runtime.presentations.first { $0.id == icon.id }
                     AppGroupOverviewCard(
@@ -416,6 +426,133 @@ struct AppGroupsSettings: View {
                 newIconCardTile
             }
         }
+    }
+
+    private var mainIconOverviewCard: some View {
+        let appearance = MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkPreview) ?? .currentDrawing()
+        let isDockTarget = store.appStatusGroups.dockID == nil
+        let mainImageSmall = trioMainIconPreviewImage(appearance: appearance, scale: displayScale)
+        let mainImageLarge = trioMainIconPreviewImage(appearance: appearance, scale: displayScale, pointSize: 120)
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text(localization.string(.menuBarGroupsMainIcon))
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(.primary)
+
+                if isDockTarget {
+                    Text(localization.string(.settingsTabDock))
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.teal.opacity(0.16)))
+                        .foregroundStyle(.teal)
+                }
+
+                Text("\(Int(store.iconSize.rounded())) pt")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+
+                Spacer(minLength: 4)
+
+                if let rendered = mainImageSmall {
+                    ZStack {
+                        MenuBarPreviewBackdrop(isDarkBackground: isDarkPreview, cornerRadius: 6)
+                        Image(nsImage: rendered)
+                            .interpolation(.high)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                    }
+                    .fixedSize()
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+
+            Divider()
+                .opacity(0.35)
+                .padding(.horizontal, 12)
+
+            if let large = mainImageLarge {
+                Image(nsImage: large)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(maxHeight: 144)
+                    .padding(8)
+                    .background(MenuBarPreviewBackdrop(isDarkBackground: isDarkPreview, cornerRadius: SettingsMetrics.cardCorner))
+                    .padding(12)
+            }
+
+            HStack(spacing: 8) {
+                Button(localization.string(.settingsTabAppIcon)) {
+                    onOpenMainIcon?()
+                }
+                .controlSize(.small)
+                Button(localization.string(.settingsTabColors)) {
+                    onOpenMainColors?()
+                }
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onOpenMainIcon?()
+        }
+        .accessibilityLabel(localization.string(.menuBarGroupsMainIcon))
+    }
+
+    private func trioMainIconPreviewImage(appearance: NSAppearance, scale: CGFloat, pointSize: CGFloat) -> NSImage? {
+        let baseStatus: MenuBarStatus
+        if let statusStore {
+            let raw = MenuBarStatus(snapshot: statusStore.snapshot)
+            let scalar = raw.volume.scalar ?? 0
+            baseStatus = MenuBarStatus(
+                battery: raw.battery,
+                wifi: raw.wifi,
+                connection: raw.connection,
+                volume: MenuBarVolumeStatus(
+                    scalar: scalar > 0 && !raw.volume.isMuted ? scalar : 0.75,
+                    isMuted: false,
+                    deviceName: raw.volume.deviceName
+                )
+            )
+        } else {
+            baseStatus = .placeholder
+        }
+        let scene = IconPreviewScene.make(
+            status: baseStatus,
+            configuration: IconPresentationConfiguration(
+                battery: store.batteryIconOptions,
+                connection: store.connectionIconOptions,
+                volume: VolumeIconOptions(
+                    displayStyle: store.effectiveBottomIndicatorStyle,
+                    ringStrokeScale: store.ringStrokeStyle.scale
+                ),
+                bluetooth: store.bluetoothAudioIconOptions,
+                iconShape: store.ringShape
+            ),
+            bottomIndicatorSource: store.bottomIndicatorSource
+        )
+        return StatusIconRenderer.menuBarImage(
+            scene: scene,
+            size: pointSize,
+            scale: scale,
+            appearance: appearance
+        )
     }
 
     private var newIconCardTile: some View {
@@ -723,6 +860,8 @@ struct AppGroupsSettings: View {
 
         scaleSettings(icon, output: output)
 
+        panelCustomizationSettings(icon)
+
         // Members Group (With Real App Icons & Searchable App Picker)
         SettingsGroup(localization.string(.menuBarGroupsMembers)) {
             if icon.members.contains(where: { $0.position != nil }) {
@@ -751,6 +890,46 @@ struct AppGroupsSettings: View {
         }
         .settingsRowAnchor("appGroups.members")
         .id("appGroups.members")
+    }
+
+    private func panelCustomizationSettings(_ icon: AppStatusIcon) -> some View {
+        let previewTitle = localization.resolvedLanguage == .simplifiedChinese
+            ? "在状态面板中显示放大预览"
+            : localization.string(.menuBarEditorPreview)
+        let availableSections = PopupSection.allCases.filter { $0 != .hardwareMonitor }
+        return SettingsGroup(localization.string(.settingsTabPanel)) {
+            SettingsToggleRow(
+                symbol: "magnifyingglass.circle",
+                tint: .purple,
+                title: previewTitle,
+                isOn: Binding(
+                    get: { icon.showsMagnifiedPreview },
+                    set: { on in update(icon.id) { $0.showsMagnifiedPreview = on } }
+                )
+            )
+            ForEach(availableSections) { section in
+                SettingsDivider()
+                SettingsToggleRow(
+                    symbol: section.systemImage,
+                    tint: .secondary,
+                    title: localization.string(section.titleKey),
+                    isOn: Binding(
+                        get: { icon.panelSections.contains(section.rawValue) },
+                        set: { enabled in
+                            update(icon.id) { target in
+                                if enabled {
+                                    if !target.panelSections.contains(section.rawValue) {
+                                        target.panelSections.append(section.rawValue)
+                                    }
+                                } else {
+                                    target.panelSections.removeAll { $0 == section.rawValue }
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+        }
     }
 
     private func scaleRow(

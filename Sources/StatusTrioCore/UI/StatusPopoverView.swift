@@ -43,6 +43,8 @@ struct StatusPopoverView: View {
     /// Reject measurements from a retained tree after its hosting controller is replaced.
     var contentMeasurementID: UUID? = nil
     var host: Host = .primary
+    var headerContent: AnyView? = nil
+    var sectionsOverride: [PopupSection]? = nil
 
     /// Fill colour of the panel's level sliders, from General settings (#359).
     /// `.automatic` follows the label colour (white on a dark panel, black on a
@@ -212,6 +214,12 @@ struct StatusPopoverView: View {
     private var summary: some View {
         let sections = displayedSections
         return VStack(alignment: .leading, spacing: 12) {
+            if let headerContent {
+                headerContent
+                if !sections.isEmpty {
+                    Divider()
+                }
+            }
             ForEach(sections) { section in
                 popupSection(section)
 
@@ -242,7 +250,8 @@ struct StatusPopoverView: View {
     /// dropped when every display is hidden, so no empty section or dangling
     /// separator is left behind (#241).
     private var displayedSections: [PopupSection] {
-        panel.displayedSummarySections.filter { section in
+        let base = sectionsOverride ?? panel.displayedSummarySections
+        return base.filter { section in
             guard section == .quickActions else { return true }
             // Drop the whole grid when the user turned every action off, or
             // when the only enabled actions cannot be backed by this Mac.
@@ -260,7 +269,7 @@ struct StatusPopoverView: View {
     /// sections that are actually drawn. When every section is hidden the rule
     /// would otherwise sit over an empty page.
     private var showsFooterRule: Bool {
-        !displayedSections.isEmpty
+        headerContent != nil || !displayedSections.isEmpty
     }
 
     /// The summary footer, pinned to the panel's bottom edge (#237).

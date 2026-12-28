@@ -6,17 +6,17 @@ import Foundation
 public enum PowerHelperConstants {
     /// Must match `MachServices` in the LaunchDaemon property list and the
     /// `SMAppService.daemon(plistName:)` registration in the app.
-    public static let machServiceName = "com.lingsmbp.StatusTrio.PowerHelper"
+    public static let machServiceName = "com.anwalld.DockTrio.PowerHelper"
     /// The LaunchDaemon property list's file name, relative to
     /// `Contents/Library/LaunchDaemons/`.
-    public static let launchDaemonPlistName = "com.lingsmbp.StatusTrio.PowerHelper.plist"
+    public static let launchDaemonPlistName = "com.anwalld.DockTrio.PowerHelper.plist"
     /// The app bundle identifier and signing team the daemon authorizes.
     ///
     /// Defined once here rather than in the requirement string and again in the
     /// daemon's authorization code: the requirement the daemon enforces and the
     /// identity the app checks itself against must never drift apart.
-    public static let clientBundleIdentifier = "com.lingsmbp.StatusTrio"
-    public static let clientTeamIdentifier = "HCB7JKMQ2F"
+    public static let clientBundleIdentifier = "com.anwalld.DockTrio"
+    public static let clientTeamIdentifier = "DV9K3NZTZC"
 
     /// The daemon's signing requirement, used by the daemon to authorize a
     /// connecting client and by the app to describe the helper it expects.

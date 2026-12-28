@@ -229,9 +229,9 @@ if [[ "$PRIVILEGED_HELPER" == "1" ]]; then
     mv "$HELPER_VTMP" "$CONTENTS/Helpers/StatusTrioPowerHelper"
     chmod +x "$CONTENTS/Helpers/StatusTrioPowerHelper"
     cp "$ROOT/Support/StatusTrioPowerHelper.plist" \
-        "$CONTENTS/Library/LaunchDaemons/com.lingsmbp.StatusTrio.PowerHelper.plist"
+        "$CONTENTS/Library/LaunchDaemons/com.anwalld.DockTrio.PowerHelper.plist"
     /usr/libexec/PlistBuddy -c "Set :AssociatedBundleIdentifiers:0 $BUNDLE_ID" \
-        "$CONTENTS/Library/LaunchDaemons/com.lingsmbp.StatusTrio.PowerHelper.plist"
+        "$CONTENTS/Library/LaunchDaemons/com.anwalld.DockTrio.PowerHelper.plist"
 fi
 
 cp "$ROOT/Support/Info.plist" "$CONTENTS/Info.plist"
@@ -424,7 +424,12 @@ bash "$ROOT/scripts/verify-platform-version.sh" "$CONTENTS/Helpers/libAirPodsAud
 SIGNING_IDENTITY="${CODE_SIGN_IDENTITY:--}"
 SIGNING_ARGS=(--force --deep --sign "$SIGNING_IDENTITY")
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
-    SIGNING_ARGS+=(--options runtime --timestamp)
+    SIGNING_ARGS+=(--options runtime)
+    if [[ "${CODE_SIGN_TIMESTAMP:-1}" == "1" ]]; then
+        SIGNING_ARGS+=(--timestamp)
+    else
+        SIGNING_ARGS+=(--timestamp=none)
+    fi
     if [[ -n "${KEYCHAIN_PATH:-}" ]]; then
         SIGNING_ARGS+=(--keychain "$KEYCHAIN_PATH")
     fi
@@ -449,6 +454,7 @@ if [[ "$CONFIGURATION" == "release" ]]; then
 fi
 
 build_phase app-codesign
+find "$(cd "$APP_DIR" && pwd -P)" -exec xattr -d com.apple.FinderInfo {} + 2>/dev/null || true
 codesign "${SIGNING_ARGS[@]}" "$CORE_LIBRARY"
 codesign "${SIGNING_ARGS[@]}" "$CONTENTS/Frameworks/Sparkle.framework"
 while IFS= read -r -d '' mobile_library; do

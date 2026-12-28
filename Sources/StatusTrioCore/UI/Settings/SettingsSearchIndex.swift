@@ -604,7 +604,9 @@ enum SettingsSearchIndex {
                 relatedKeywords: []
             )
         }
+        let visibleSections = Set(pageSections)
         let settings = entries.compactMap { entry -> Candidate? in
+            guard visibleSections.contains(entry.section) else { return nil }
             if AppMetadata.isDockTrio && entry.reveal == "general.group.analytics" { return nil }
             return Candidate(
                 result: .setting(entry),

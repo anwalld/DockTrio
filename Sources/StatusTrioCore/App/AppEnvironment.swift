@@ -160,9 +160,26 @@ final class AppEnvironment {
         mainMenuController.start()
         globalShortcutController?.start()
         appIconController.start()
-        let groups = AppStatusMenu(store: settings, text: localization, settings: { [weak self] in
-            self?.settingsWindowController.show(section: .appGroups)
-        }, dismiss: { [weak self] in self?.statusBarController.dismissInstancePanel() })
+        let groups = AppStatusMenu(
+            store: settings,
+            text: localization,
+            statusStore: store,
+            makeInteractivePanel: { [weak self] header, sections, metrics, close in
+                self?.statusBarController.makeAggregatePanelRoot(
+                    header: header,
+                    sections: sections,
+                    layoutMetrics: metrics,
+                    dismissPanel: close
+                )
+            },
+            onInteractivePanelClose: { [weak self] in
+                self?.statusBarController.endAggregatePanelSystemSections()
+            },
+            settings: { [weak self] in
+                self?.settingsWindowController.show(section: .appGroups)
+            },
+            dismiss: { [weak self] in self?.statusBarController.dismissInstancePanel() }
+        )
         appStatusMenu = groups
         groups.start()
         settings.appStatusRuntime.start(store: settings, snapshots: store.appStatusSnapshots)

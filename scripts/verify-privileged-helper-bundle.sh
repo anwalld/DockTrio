@@ -8,10 +8,10 @@ if [[ -z "$APP" ]]; then
 fi
 CONTENTS="$APP/Contents"
 HELPER="$CONTENTS/Helpers/StatusTrioPowerHelper"
-PLIST="$CONTENTS/Library/LaunchDaemons/com.lingsmbp.StatusTrio.PowerHelper.plist"
+PLIST="$CONTENTS/Library/LaunchDaemons/com.anwalld.DockTrio.PowerHelper.plist"
 INFO="$CONTENTS/Info.plist"
 EXPECTED_MINOS="13.0"
-EXPECTED_LABEL="com.lingsmbp.StatusTrio.PowerHelper"
+EXPECTED_LABEL="com.anwalld.DockTrio.PowerHelper"
 
 INCLUDED="$(/usr/libexec/PlistBuddy -c 'Print :STIncludesPrivilegedHelper' "$INFO" 2>/dev/null || echo "false")"
 
@@ -92,7 +92,7 @@ fi
 # The daemon must carry the client code-signing requirement that pins the app's
 # bundle identifier and signing team. The string is embedded in the binary, so a
 # regression that loosened it would show up here rather than at runtime.
-if ! strings -a "$HELPER" | grep -F -- 'com.lingsmbp.StatusTrio' > /dev/null; then
+if ! strings -a "$HELPER" | grep -F -- 'com.anwalld.DockTrio' > /dev/null; then
     echo "Error: helper does not embed the app bundle identifier in its client requirement." >&2
     exit 1
 fi

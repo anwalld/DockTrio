@@ -1,13 +1,14 @@
 {
-  "app_name": "Status Trio",
-  "bundle_id": "com.lingsmbp.StatusTrio",
+  "app_name": "DockTrio",
+  "bundle_id": "com.anwalld.DockTrio",
   "github_repo": "anwalld/DockTrio",
   "git_branch": "main",
   "min_system_version": "13.0",
-  "bundle_name": "Status Trio.app",
-  "dmg_name": "StatusTrio.dmg",
+  "bundle_name": "DockTrio.app",
+  "dmg_name": "DockTrio.dmg",
   "appcast_file": "appcast.xml",
   "derived_data_prefixes": [
+    "DockTrio-",
     "StatusTrio-",
     "Status Trio-"
   ]

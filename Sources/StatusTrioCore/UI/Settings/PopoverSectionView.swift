@@ -253,7 +253,7 @@ struct PopoverSectionView: View {
         ) {
             SettingsCustomRow {
                 List {
-                    ForEach(store.popupSectionOrder) { section in
+                    ForEach(store.popupSectionOrder.filter { $0 != .hardwareMonitor }) { section in
                         HStack(alignment: .center, spacing: 8) {
                             Toggle("", isOn: visibilityBinding(for: section))
                                 .labelsHidden()

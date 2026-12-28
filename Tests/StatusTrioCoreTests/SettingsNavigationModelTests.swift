@@ -5,29 +5,31 @@ import XCTest
 final class SettingsNavigationModelTests: XCTestCase {
     func testInitialSelectionIsTheAppIconPageInsideItsOpenFolder() {
         let model = SettingsNavigationModel()
-        XCTAssertEqual(model.selectedSection, .appIcon)
-        XCTAssertEqual(model.selectedItem, .page(.appIcon))
+        XCTAssertEqual(model.selectedSection, .appGroups)
+        XCTAssertEqual(model.selectedItem, .page(.appGroups))
         XCTAssertEqual(
             model.expandedGroups,
-            [.iconAndMenuBar, .systemAndDevices, .monitoringAndData],
-            "every folder starts open"
+            [.iconAndMenuBar, .systemAndDevices],
+            "every visible scrolling folder starts open"
         )
     }
 
     // MARK: - Folder model
 
     func testEveryPageBelongsToExactlyOneFolder() {
-        let listed = SettingsSidebarGroup.allCases.flatMap(\.items)
+        let visibleGroups = SettingsSidebarGroup.scrollingGroups + [SettingsSidebarGroup.pinnedGroup]
+        let listed = visibleGroups.flatMap(\.items)
+        let expectedVisible: Set<SettingsView.Section> = [
+            .appGroups, .appIcon, .dock, .colors,
+            .battery, .network, .bluetooth, .audio, .brightness, .keepAwake,
+            .popover, .general, .about,
+        ]
         XCTAssertEqual(
             Set(listed.map(\.section)),
-            Set(SettingsView.Section.allCases),
-            "every settings page must be reachable from the sidebar exactly once"
+            expectedVisible,
+            "every visible settings page must be reachable from the sidebar exactly once"
         )
-        XCTAssertEqual(
-            listed.count,
-            SettingsView.Section.allCases.count,
-            "App Icon is a single page now, so the sidebar has exactly one row per section"
-        )
+        XCTAssertEqual(listed.count, expectedVisible.count)
         for item in listed {
             XCTAssertEqual(
                 item.group,
@@ -37,24 +39,23 @@ final class SettingsNavigationModelTests: XCTestCase {
         }
         XCTAssertEqual(
             SettingsSidebarGroup.iconAndMenuBar.items.map(\.section),
-            [.appIcon, .dock, .menuBarInstances, .menuBarGroups, .appGroups, .colors]
+            [.appGroups, .appIcon, .dock, .colors]
         )
     }
 
     func testFolderOrderMatchesTheAgreedSidebar() {
         XCTAssertEqual(
-            SettingsSidebarGroup.allCases,
-            [.iconAndMenuBar, .systemAndDevices, .monitoringAndData, .panelAndApp]
+            SettingsSidebarGroup.scrollingGroups,
+            [.iconAndMenuBar, .systemAndDevices]
         )
         XCTAssertEqual(
             SettingsSidebarGroup.iconAndMenuBar.items.map(\.id),
-            ["page.appIcon", "page.dock", "page.menuBarInstances", "page.menuBarGroups", "page.appGroups", "page.colors"]
+            ["page.appGroups", "page.appIcon", "page.dock", "page.colors"]
         )
         XCTAssertEqual(
             SettingsSidebarGroup.systemAndDevices.items.map(\.section),
             [.battery, .network, .bluetooth, .audio, .brightness, .keepAwake]
         )
-        XCTAssertEqual(SettingsSidebarGroup.monitoringAndData.items.map(\.section), [.monitor, .collection])
         XCTAssertEqual(SettingsSidebarGroup.panelAndApp.items.map(\.section), [.popover, .general, .about])
     }
 
@@ -63,13 +64,13 @@ final class SettingsNavigationModelTests: XCTestCase {
     func testFoldersExpandAndCollapseIndependently() {
         let model = SettingsNavigationModel(expandedGroups: [])
 
+        model.toggle(.iconAndMenuBar)
         model.toggle(.systemAndDevices)
-        model.toggle(.monitoringAndData)
-        XCTAssertEqual(model.expandedGroups, [.systemAndDevices, .monitoringAndData])
+        XCTAssertEqual(model.expandedGroups, [.iconAndMenuBar, .systemAndDevices])
 
         model.toggle(.systemAndDevices)
         XCTAssertFalse(model.isExpanded(.systemAndDevices))
-        XCTAssertTrue(model.isExpanded(.monitoringAndData), "other folders stay open")
+        XCTAssertTrue(model.isExpanded(.iconAndMenuBar), "other folders stay open")
 
         model.toggle(.systemAndDevices)
         XCTAssertTrue(model.isExpanded(.systemAndDevices), "each folder toggles on its own")
@@ -89,8 +90,7 @@ final class SettingsNavigationModelTests: XCTestCase {
     func testPinnedGroupHoldsThePanelAndAppPages() {
         XCTAssertEqual(
             SettingsSidebarGroup.scrollingGroups + [SettingsSidebarGroup.pinnedGroup],
-            SettingsSidebarGroup.allCases,
-            "every folder is either scrollable or pinned, never both"
+            [.iconAndMenuBar, .systemAndDevices, .panelAndApp]
         )
         XCTAssertEqual(SettingsSidebarGroup.pinnedGroup, .panelAndApp)
         XCTAssertEqual(
@@ -209,9 +209,9 @@ final class SettingsNavigationModelTests: XCTestCase {
         XCTAssertEqual(model.selectedSection, .menuBarInstances)
         XCTAssertTrue(model.isExpanded(.iconAndMenuBar))
 
-        model.apply(section: .collection)
-        XCTAssertEqual(model.selectedSection, .collection)
-        XCTAssertTrue(model.isExpanded(.monitoringAndData))
+        model.apply(section: .battery)
+        XCTAssertEqual(model.selectedSection, .battery)
+        XCTAssertTrue(model.isExpanded(.systemAndDevices))
 
         model.apply(section: .about)
         XCTAssertEqual(model.selectedSection, .about)

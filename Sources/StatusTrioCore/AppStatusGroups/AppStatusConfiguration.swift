@@ -69,6 +69,9 @@ struct AppStatusIcon: Identifiable, Codable, Equatable, Sendable {
     static let unreadDegreesRange: ClosedRange<Double> = 1...30
     var unreadDegreesPerItem: Double = 6
     var showsUnreadBadge = true
+    var showsMagnifiedPreview = false
+    /// Optional Status Trio panel sections (`PopupSection.rawValue`) shown inside this aggregate icon's panel.
+    var panelSections: [String] = []
 
     var showsActivity: Bool {
         get { bottomSource == .activity }
@@ -160,11 +163,13 @@ extension AppStatusIcon {
         if fields.contains(.showsUnreadBadge) {
             showsUnreadBadge = try fields.decode(Bool.self, forKey: .showsUnreadBadge)
         }
+        showsMagnifiedPreview = try fields.decodeIfPresent(Bool.self, forKey: .showsMagnifiedPreview) ?? false
+        panelSections = try fields.decodeIfPresent([String].self, forKey: .panelSections) ?? []
         if fields.contains(.bottomSource) {
             bottomSource = try fields.decode(AppStatusBottomSource.self, forKey: .bottomSource)
         } else {
             let legacy = try decoder.container(keyedBy: LegacyKey.self)
-            bottomSource = try legacy.decode(Bool.self, forKey: .showsActivity) ? .activity : .none
+            bottomSource = (try legacy.decodeIfPresent(Bool.self, forKey: .showsActivity) ?? false) ? .activity : .none
         }
         centerSizePercentage = try fields.decodeIfPresent(Double.self, forKey: .centerSizePercentage)
         footerStrokePercentage = try fields.decodeIfPresent(Double.self, forKey: .footerStrokePercentage)

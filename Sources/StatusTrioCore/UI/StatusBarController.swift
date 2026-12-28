@@ -1790,6 +1790,57 @@ final class StatusBarController: NSObject {
         )
     }
 
+    /// Builds a full interactive StatusPopoverView hosting an aggregate icon's header
+    /// above the user-selected system status sections (sliders, Bluetooth, Wi-Fi, etc.).
+    func makeAggregatePanelRoot(
+        header: AnyView,
+        sections: [PopupSection],
+        layoutMetrics: StatusPanelLayoutMetrics,
+        dismissPanel: @escaping () -> Void
+    ) -> AnyView {
+        panelViewModel.start()
+        panelViewModel.prepareForPresentation()
+        panelViewModel.showSummaryPage()
+        return AnyView(
+            LocalizedRootView(localization: localization) {
+                StatusPopoverView(
+                    panel: panelViewModel,
+                    legacyChargeLimit: legacyChargeLimit,
+                    scrollTargets: popoverScrollTargets,
+                    layoutMetrics: layoutMetrics,
+                    requestWiFiNameAccess: { self.handleRequestWiFiNameAccess() },
+                    requestBluetoothAuthorization: { self.handleRequestBluetoothAuthorization() },
+                    openBatterySettings: { self.handleOpenBatterySettings() },
+                    openAppBatterySettings: { self.handleOpenAppBatterySettings() },
+                    openWiFiSettings: { self.handleOpenWiFiSettings() },
+                    openNetworkSettings: { self.handleOpenNetworkSettings() },
+                    openSharingSettings: { self.handleOpenSharingSettings() },
+                    openLocationSettings: { self.handleOpenLocationSettings() },
+                    openBluetoothSettings: { self.handleOpenBluetoothSettings() },
+                    openBluetoothPermissionSettings: { self.handleOpenBluetoothPermissionSettings() },
+                    openSettings: {
+                        dismissPanel()
+                        self.handleOpenSettings()
+                    },
+                    openSoundSettings: { self.handleOpenSoundSettings() },
+                    openSoundInputSettings: { self.handleOpenSoundInputSettings() },
+                    openDisplaySettings: { self.handleOpenDisplaySettings() },
+                    openKeyboardSettings: { self.handleOpenKeyboardSettings() },
+                    quit: quitAction,
+                    dismissPanel: dismissPanel,
+                    host: .primary,
+                    headerContent: header,
+                    sectionsOverride: sections
+                )
+            }
+        )
+    }
+
+    func endAggregatePanelSystemSections() {
+        guard !popover.isShown else { return }
+        panelViewModel.stop()
+    }
+
     /// One root-view factory for both windows, so the summary and the attached
     /// detail share the same actions and localization.
     private func makeStatusPopoverRoot(

@@ -42,18 +42,22 @@ extension AppStatusRow {
             case .unreadUnknownCount: value = "●"
             case .unknown(let reason): value = reason.guidance(text)
             }
-            parts.append(text.string(.appGroupsUnread) + " · " + value)
+            parts.append(text.string(.appGroupsUnread) + " " + value)
         } else {
             parts.append(text.string(.appGroupsUnreadOff))
         }
         parts += results.map { $0.observation.condition.title(text) }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "\n")
     }
 }
 
 extension AppStatusPresentation.Section {
+    @MainActor func slotTitle(_ text: Localization) -> String {
+        id.map { $0 == 0 ? text.string(.menuBarEditorCenter) : "● \($0)" } ?? text.string(.appGroupsList)
+    }
+
     @MainActor func title(_ text: Localization) -> String {
-        let name = id.map { $0 == 0 ? text.string(.menuBarEditorCenter) : "● \($0)" } ?? text.string(.appGroupsList)
+        let name = slotTitle(text)
         return incomplete ? name + " · " + text.string(.appGroupsIncomplete) : name
     }
 }
@@ -106,7 +110,7 @@ extension AppStatusPresentation {
     @MainActor func separateUnreadSummary(_ text: Localization) -> String? {
         guard icon.bottomSource != .unreadDots, icon.bottomSource != .unreadLength,
               hasActiveUnread, let value = unreadValue(text) else { return nil }
-        return text.string(.appGroupsUnread) + " · " + value
+        return text.string(.appGroupsUnread) + " " + value
     }
 
     @MainActor func bottomSummary(_ text: Localization) -> String? {
@@ -151,32 +155,53 @@ final class AppStatusMenu: NSObject {
     private let store: SettingsStore
     private let runtime: AppStatusRuntime
     private let text: Localization
+    private let statusStore: SystemStatusStore?
+    private let makeInteractivePanel: ((AnyView, [PopupSection], StatusPanelLayoutMetrics, @escaping () -> Void) -> AnyView?)?
+    private let onInteractivePanelClose: (() -> Void)?
     private let provider: any MenuBarStatusBarProviding
     private let settings: () -> Void
     private let dismiss: () -> Void
+    private let quit: () -> Void
     private struct RenderKey: Equatable {
         let scene: IconSceneState
         let height: CGFloat
     }
 
     private var items: [UUID: any MenuBarStatusItemHandle] = [:]
+    private var hoverTrackings: [UUID: PopoverHoverTracking] = [:]
     private var knownIDs: Set<UUID> = []
     private var images: [UUID: RenderKey] = [:]
     private var subscriptions = Set<AnyCancellable>()
     private var panel: AnchoredStatusPanel?
     private var openID: UUID?
+    private var panelUsesInteractiveSystemSections = false
+    private var panelPresentedByHover = false
+    private var hoveredID: UUID?
+    private var hoverGroupTracker = PopoverHoverGroupTracker()
+    private var hoverIntent = PopoverHoverIntent()
+    private var hoverTask: Task<Void, Never>?
+    private var hoverLocalMonitor: Any?
+    private var hoverGlobalMonitor: Any?
     private var dismissMonitor: Any?
     private var localMonitor: Any?
     private let appearance = ApplicationAppearanceObservation()
 
-    init(store: SettingsStore, text: Localization, provider: any MenuBarStatusBarProviding = SystemStatusBar(),
-         settings: @escaping () -> Void, dismiss: @escaping () -> Void) {
+    init(store: SettingsStore, text: Localization, statusStore: SystemStatusStore? = nil,
+         makeInteractivePanel: ((AnyView, [PopupSection], StatusPanelLayoutMetrics, @escaping () -> Void) -> AnyView?)? = nil,
+         onInteractivePanelClose: (() -> Void)? = nil,
+         provider: any MenuBarStatusBarProviding = SystemStatusBar(),
+         settings: @escaping () -> Void, dismiss: @escaping () -> Void,
+         quit: @escaping () -> Void = { NSApplication.shared.terminate(nil) }) {
         self.store = store
         self.runtime = store.appStatusRuntime
         self.text = text
+        self.statusStore = statusStore
+        self.makeInteractivePanel = makeInteractivePanel
+        self.onInteractivePanelClose = onInteractivePanelClose
         self.provider = provider
         self.settings = settings
         self.dismiss = dismiss
+        self.quit = quit
     }
 
     func start() {
@@ -187,6 +212,9 @@ final class AppStatusMenu: NSObject {
             .store(in: &subscriptions)
         runtime.$presentations.combineLatest(store.$iconSize.removeDuplicates())
             .sink { [weak self] outputs, size in self?.sync(outputs, defaultSize: size) }
+            .store(in: &subscriptions)
+        store.$showsPanelOnHover.removeDuplicates()
+            .sink { [weak self] _ in self?.reconcileHoverMonitoring() }
             .store(in: &subscriptions)
         store.$panelBackgroundStyle.dropFirst().sink { [weak self] style in
             self?.panel?.applyBackgroundStyle(style)
@@ -203,6 +231,7 @@ final class AppStatusMenu: NSObject {
     func stop() {
         subscriptions.removeAll()
         appearance.stop()
+        removeHoverMonitoring()
         panel?.close()
         endPresentation()
         // Releasing the handles on quit must not persist a hidden state.
@@ -231,6 +260,7 @@ final class AppStatusMenu: NSObject {
         let ids = Set(visible.map(\.id))
         for id in Array(items.keys) where !ids.contains(id) {
             if id == openID { panel?.close() }
+            hoverTrackings.removeValue(forKey: id)?.invalidate()
             items[id]?.autosaveName = nil
             items[id]?.isVisible = false
             items[id] = nil
@@ -265,33 +295,152 @@ final class AppStatusMenu: NSObject {
             }
             if !item.isVisible { item.isVisible = true }
         }
+        reconcileHoverMonitoring()
     }
 
-    @objc private func clicked(_ sender: NSStatusBarButton) {
-        guard let id = items.first(where: { $0.value.button === sender })?.key,
-              let icon = store.appStatusGroups.icons.first(where: { $0.id == id }) else { return }
-        let wasOpen = openID == id
-        panel?.close()
-        if NSApp.currentEvent?.type == .rightMouseUp {
-            let menu = NSMenu()
-            let remove = menu.addItem(withTitle: text.string(.menuBarGroupsDelete) + " #\(icon.number)…",
-                                     action: #selector(confirmRemoval(_:)), keyEquivalent: "")
-            remove.target = self
-            remove.representedObject = id
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+    // MARK: - Hover presentation
+
+    private func reconcileHoverMonitoring() {
+        guard store.showsPanelOnHover, !items.isEmpty else {
+            removeHoverMonitoring()
             return
         }
-        guard !wasOpen else { return }
+        for (id, item) in items where hoverTrackings[id] == nil {
+            guard let button = item.button else { continue }
+            let tracking = PopoverHoverTracking(view: button)
+            tracking.onEnter = { [weak self] in self?.refreshHoverState() }
+            tracking.onExit = { [weak self] in self?.refreshHoverState() }
+            hoverTrackings[id] = tracking
+        }
+        if hoverLocalMonitor == nil {
+            hoverLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+                MainActor.assumeIsolated { self?.refreshHoverState() }
+                return event
+            }
+        }
+        if hoverGlobalMonitor == nil {
+            hoverGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.refreshHoverState() }
+            }
+        }
+    }
+
+    private func removeHoverMonitoring() {
+        cancelHoverTransition()
+        hoverGroupTracker.reset()
+        hoveredID = nil
+        hoverTrackings.values.forEach { $0.invalidate() }
+        hoverTrackings.removeAll()
+        if let hoverLocalMonitor { NSEvent.removeMonitor(hoverLocalMonitor); self.hoverLocalMonitor = nil }
+        if let hoverGlobalMonitor { NSEvent.removeMonitor(hoverGlobalMonitor); self.hoverGlobalMonitor = nil }
+    }
+
+    private func buttonFrameOnScreen(for item: any MenuBarStatusItemHandle) -> NSRect? {
+        guard let button = item.button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
+    }
+
+    private func refreshHoverState() {
+        guard store.showsPanelOnHover else { return }
+        let point = NSEvent.mouseLocation
+        let buttonFrames = items.compactMap { id, item -> (UUID, NSRect)? in
+            buttonFrameOnScreen(for: item).map { (id, $0) }
+        }
+        let panelFrames = panel.map { [$0.frame] } ?? []
+        let presentation = PopoverHoverPresentation(
+            statusItemFrames: buttonFrames.map(\.1),
+            panelFrames: panelFrames
+        )
+        switch hoverGroupTracker.update(inside: presentation.isWithinHoverArea(point)) {
+        case .cancelPending:
+            cancelHoverTransition()
+        case .scheduleHide:
+            if panel != nil, panelPresentedByHover {
+                scheduleHoverTransition(.hide)
+            }
+        case .none:
+            break
+        }
+        let targetID = buttonFrames.first { PopoverHoverPresentation.containsInclusive($0.1, point) }?.0
+        guard targetID != hoveredID else { return }
+        hoveredID = targetID
+        if let targetID {
+            cancelHoverTransition()
+            if panel != nil, panelPresentedByHover {
+                if openID != targetID, let button = items[targetID]?.button {
+                    presentPanel(for: targetID, anchor: button, byHover: true)
+                }
+            } else if panel == nil {
+                scheduleHoverTransition(.show)
+            }
+        } else if panel != nil, panelPresentedByHover {
+            scheduleHoverTransition(.hide)
+        } else {
+            cancelHoverTransition()
+        }
+    }
+
+    private func scheduleHoverTransition(_ transition: PopoverHoverIntent.Transition) {
+        hoverTask?.cancel()
+        let token = hoverIntent.begin(transition)
+        let delay = transition == .show ? PopoverHoverPresentation.showDelay : PopoverHoverPresentation.hideDelay
+        hoverTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, hoverIntent.consume(token) else { return }
+            switch transition {
+            case .show:
+                guard panel == nil, let id = hoveredID, let button = items[id]?.button else { return }
+                presentPanel(for: id, anchor: button, byHover: true)
+            case .hide:
+                guard panel != nil, panelPresentedByHover else { return }
+                panel?.close()
+            }
+        }
+    }
+
+    private func cancelHoverTransition() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        hoverIntent.cancel()
+    }
+
+    private func presentPanel(for id: UUID, anchor sender: NSStatusBarButton, byHover: Bool) {
+        panel?.close()
         dismiss()
         let window = AnchoredStatusPanel()
-        let view = AppStatusPanel(id: id, runtime: runtime, text: text, settings: { [weak self] in
-            self?.panel?.close()
-            self?.settings()
-        })
-        window.installContent(StatusPanelHostingController(rootView: view), backgroundStyle: store.panelBackgroundStyle)
+        let enabledSections = (store.appStatusGroups.icons.first(where: { $0.id == id })?.panelSections ?? [])
+            .compactMap(PopupSection.init(rawValue:))
+            .filter { $0 != .hardwareMonitor }
+        let closePanel: () -> Void = { [weak self] in self?.panel?.close() }
+        if !enabledSections.isEmpty,
+           let interactiveRoot = makeInteractivePanel?(
+               AnyView(AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text)),
+               enabledSections,
+               window.layoutMetrics,
+               closePanel
+           ) {
+            panelUsesInteractiveSystemSections = true
+            window.installContent(StatusPanelHostingController(rootView: interactiveRoot), backgroundStyle: store.panelBackgroundStyle)
+        } else {
+            panelUsesInteractiveSystemSections = false
+            let view = AppStatusPanel(
+                id: id,
+                runtime: runtime,
+                text: text,
+                statusStore: statusStore,
+                settings: { [weak self] in
+                    self?.panel?.close()
+                    self?.settings()
+                },
+                quit: quit,
+                dismissPanel: closePanel
+            )
+            window.installContent(StatusPanelHostingController(rootView: view), backgroundStyle: store.panelBackgroundStyle)
+        }
         window.onClose = { [weak self] in self?.endPresentation() }
         panel = window
         openID = id
+        panelPresentedByHover = byHover
         window.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         dismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.panel?.close() }
@@ -304,6 +453,29 @@ final class AppStatusMenu: NSObject {
         }
     }
 
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        guard let id = items.first(where: { $0.value.button === sender })?.key,
+              let icon = store.appStatusGroups.icons.first(where: { $0.id == id }) else { return }
+        let wasPinnedOpen = openID == id && !panelPresentedByHover
+        cancelHoverTransition()
+        if openID == id, panelPresentedByHover, NSApp.currentEvent?.type != .rightMouseUp {
+            panelPresentedByHover = false
+            return
+        }
+        panel?.close()
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let menu = NSMenu()
+            let remove = menu.addItem(withTitle: text.string(.menuBarGroupsDelete) + " #\(icon.number)…",
+                                     action: #selector(confirmRemoval(_:)), keyEquivalent: "")
+            remove.target = self
+            remove.representedObject = id
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+            return
+        }
+        guard !wasPinnedOpen else { return }
+        presentPanel(for: id, anchor: sender, byHover: false)
+    }
+
     private func endPresentation() {
         if let dismissMonitor { NSEvent.removeMonitor(dismissMonitor) }
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
@@ -311,6 +483,11 @@ final class AppStatusMenu: NSObject {
         localMonitor = nil
         panel = nil
         openID = nil
+        panelPresentedByHover = false
+        if panelUsesInteractiveSystemSections {
+            panelUsesInteractiveSystemSections = false
+            onInteractivePanelClose?()
+        }
     }
 
     @objc private func confirmRemoval(_ sender: NSMenuItem) {
@@ -329,99 +506,138 @@ final class AppStatusMenu: NSObject {
 }
 
 @MainActor
-private struct AppStatusPanel: View {
+private struct AppStatusPanelHeaderContent: View {
     let id: UUID
     @ObservedObject var runtime: AppStatusRuntime
     @ObservedObject var text: Localization
-    let settings: () -> Void
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if let output = runtime.presentations.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(text.string(.appGroupsTitle) + " #\(output.icon.number)").font(.headline)
-                shortcuts(output)
+                HStack {
+                    Text(text.string(.appGroupsTitle) + " #\(output.icon.number)").font(.headline)
+                    Spacer()
+                    if output.hasActiveUnread {
+                        Button(text.string(.appGroupsClear)) { runtime.clear(iconID: id) }
+                            .controlSize(.small)
+                    }
+                }
+                if output.icon.showsMagnifiedPreview {
+                    let isDark = colorScheme == .dark
+                    let appearance = MenuBarPreviewBackdrop.appearance(isDarkBackground: isDark) ?? .currentDrawing()
+                    if let preview = StatusIconRenderer.aggregateMenuBarImage(
+                        scene: output.scene,
+                        height: 112,
+                        scale: displayScale,
+                        appearance: appearance
+                    ) {
+                        HStack {
+                            Spacer()
+                            Image(nsImage: preview)
+                                .resizable()
+                                .interpolation(.high)
+                                .scaledToFit()
+                                .frame(maxHeight: 112)
+                                .padding(8)
+                                .background(MenuBarPreviewBackdrop(isDarkBackground: isDark, cornerRadius: 10))
+                            Spacer()
+                        }
+                    }
+                }
+                ForEach(output.sections) { section in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(section.slotTitle(text)).font(.headline)
+                        ForEach(section.rows) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .center, spacing: 10) {
+                                    Button {
+                                        if let app = row.app { runtime.openApplication(app) }
+                                    } label: {
+                                        HStack(alignment: .center, spacing: 10) {
+                                            AppStatusMemberGlyph(
+                                                row: row,
+                                                artwork: row.app.flatMap { runtime.artwork[$0.id] },
+                                                size: 26
+                                            )
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(row.name).lineLimit(1).truncationMode(.middle)
+                                                Text(row.description(text)).font(.caption).foregroundStyle(.secondary)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if row.app != nil {
+                                                Text(text.string(.appGroupsOpen))
+                                                    .foregroundStyle(Color.accentColor)
+                                                    .fixedSize()
+                                            }
+                                        }.contentShape(Rectangle())
+                                    }.buttonStyle(.plain).disabled(row.app == nil)
+
+                                    if row.unread?.countsTowardBadge == true {
+                                        Button { runtime.clear(iconID: id, app: row.id) } label: {
+                                            Image(systemName: "checkmark.circle")
+                                        }
+                                        .buttonStyle(.plain)
+                                        .frame(width: 18, height: 18)
+                                        .help(text.string(.appGroupsClear))
+                                    } else {
+                                        Color.clear.frame(width: 18, height: 18)
+                                    }
+                                }
+                                ForEach(row.results) { result in
+                                    Button(result.observation.condition.title(text) + " ✓") { runtime.acknowledge(result.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if let unread = output.separateUnreadSummary(text) {
+                    Text(unread).font(.headline)
+                }
+                if let bottom = output.bottomSummary(text) {
+                    Text(bottom).font(.headline)
+                    if output.icon.showsActivity, let sources = output.activity.verifiedSources {
+                        ForEach(sources) { source in
+                            Text(source.displayName + " · " + source.accessKinds.map { text.string($0.titleKey) }.sorted().joined(separator: ", "))
+                                .font(.caption)
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+@MainActor
+private struct AppStatusPanel: View {
+    let id: UUID
+    @ObservedObject var runtime: AppStatusRuntime
+    @ObservedObject var text: Localization
+    let statusStore: SystemStatusStore?
+    let settings: () -> Void
+    let quit: () -> Void
+    let dismissPanel: () -> Void
+
+    var body: some View {
+        if runtime.presentations.contains(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 12) {
                 ViewThatFits(in: .vertical) {
-                    details(output).fixedSize(horizontal: false, vertical: true)
-                    ScrollView { details(output) }.frame(height: 360)
+                    AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ScrollView { AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text) }
+                        .frame(height: 360)
                 }
                 .frame(maxHeight: 360)
                 Divider()
-                HStack {
-                    Button(text.string(.appGroupsClear)) { runtime.clear(iconID: id) }
-                        .disabled(!output.hasActiveUnread)
-                    Spacer()
-                    Button(text.string(.menuSettings), action: settings)
-                }
+                PopoverFooterView(
+                    openSettings: settings,
+                    quit: quit,
+                    dismissPanel: dismissPanel
+                )
+                .environmentObject(text)
             }.padding(16).frame(width: 330)
-        }
-    }
-
-    private func shortcuts(_ output: AppStatusPresentation) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 8) {
-                ForEach(output.rows) { row in
-                    if let app = row.app {
-                        Button { runtime.openApplication(app) } label: {
-                            AppStatusMemberGlyph(row: row, artwork: runtime.artwork[app.id], size: 32)
-                        }
-                        .buttonStyle(.plain)
-                        .help(text.string(.appGroupsOpen) + " · " + row.name)
-                        .accessibilityLabel(text.string(.appGroupsOpen) + " · " + row.name)
-                    }
-                }
-            }
-        }.frame(height: 36)
-    }
-
-    private func details(_ output: AppStatusPresentation) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(output.sections) { section in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(section.title(text)).font(.headline)
-                    ForEach(section.rows) { row in member(row) }
-                }
-            }
-            if let unread = output.separateUnreadSummary(text) {
-                Text(unread).font(.headline)
-            }
-            if let bottom = output.bottomSummary(text) {
-                Text(bottom).font(.headline)
-                if output.icon.showsActivity, let sources = output.activity.verifiedSources {
-                    ForEach(sources) { source in
-                        Text(source.displayName + " · " + source.accessKinds.map { text.string($0.titleKey) }.sorted().joined(separator: ", "))
-                            .font(.caption)
-                    }
-                }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func member(_ row: AppStatusRow) -> some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Button {
-                    if let app = row.app { runtime.openApplication(app) }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(row.name).lineLimit(1).truncationMode(.middle)
-                            Text(row.description(text)).font(.caption).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        if row.app != nil {
-                            Text(text.string(.appGroupsOpen)).foregroundStyle(Color.accentColor)
-                        }
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(row.app == nil)
-                if row.unread?.countsTowardBadge == true {
-                    Button { runtime.clear(iconID: id, app: row.id) } label: { Image(systemName: "checkmark.circle") }
-                        .help(text.string(.appGroupsClear))
-                }
-            }
-            ForEach(row.results) { result in
-                Button(result.observation.condition.title(text) + " ✓") { runtime.acknowledge(result.id) }
-            }
         }
     }
 }

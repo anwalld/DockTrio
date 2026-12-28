@@ -130,8 +130,8 @@ final class SettingsViewTests: XCTestCase {
         )
         XCTAssertEqual(
             SettingsSidebarGroup.allCases.first?.items.first,
-            .page(.appIcon),
-            "the App Icon page stays the first thing the window shows"
+            .page(.appGroups),
+            "the App Groups preview grid is the initial home page"
         )
         XCTAssertEqual(
             SettingsSidebarGroup.panelAndApp.items.last,
@@ -505,14 +505,11 @@ final class SettingsViewTests: XCTestCase {
     func testAppIconIsASinglePageLikeEveryOtherSection() {
         XCTAssertEqual(
             SettingsSidebarGroup.iconAndMenuBar.items.map(\.section),
-            [.appIcon, .dock, .menuBarInstances, .menuBarGroups, .appGroups, .colors]
+            [.appGroups, .appIcon, .dock, .colors]
         )
-        for section in SettingsView.Section.allCases {
-            let rows = SettingsSidebarGroup.allCases
-                .flatMap(\.items)
-                .filter { $0.section == section }
-            XCTAssertEqual(rows.count, 1, "\(section) must appear exactly once in the sidebar")
-        }
+        let visibleGroups = SettingsSidebarGroup.scrollingGroups + [SettingsSidebarGroup.pinnedGroup]
+        let visibleItems = visibleGroups.flatMap(\.items)
+        XCTAssertEqual(Set(visibleItems.map(\.section)).count, visibleItems.count)
         XCTAssertEqual(
             IconEditorSegment.segments(forMainIcon: true),
             [.appearance, .ring, .middle, .bottom],

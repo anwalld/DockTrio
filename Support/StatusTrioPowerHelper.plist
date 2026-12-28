@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.lingsmbp.StatusTrio.PowerHelper</string>
+	<string>com.anwalld.DockTrio.PowerHelper</string>
 	<key>BundleProgram</key>
 	<string>Contents/Helpers/StatusTrioPowerHelper</string>
 	<key>MachServices</key>
 	<dict>
-		<key>com.lingsmbp.StatusTrio.PowerHelper</key>
+		<key>com.anwalld.DockTrio.PowerHelper</key>
 		<true/>
 	</dict>
 	<key>AssociatedBundleIdentifiers</key>
 	<array>
-		<string>com.lingsmbp.StatusTrio</string>
+		<string>com.anwalld.DockTrio</string>
 	</array>
 	<!-- The job exits itself as soon as the app is done with it, so allow
 	     launchd to start it again immediately; the 10-second default would make

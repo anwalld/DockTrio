@@ -14,7 +14,7 @@ final class SettingsNavigationModel: ObservableObject {
     @Published private(set) var expandedGroups: Set<SettingsSidebarGroup>
 
     init(
-        selectedSection: SettingsView.Section = .appIcon,
+        selectedSection: SettingsView.Section = .appGroups,
         // Every folder opens by default, so the whole navigation is visible on
         // the first launch and the user collapses what they do not need.
         expandedGroups: Set<SettingsSidebarGroup> = Set(SettingsSidebarGroup.scrollingGroups)

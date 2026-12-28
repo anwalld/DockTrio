@@ -20,7 +20,6 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     static let scrollingGroups: [SettingsSidebarGroup] = [
         .iconAndMenuBar,
         .systemAndDevices,
-        .monitoringAndData,
     ]
 
     /// The panel and app-wide pages are a fixed footer list, not a collapsible
@@ -33,11 +32,9 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         switch self {
         case .iconAndMenuBar:
             return [
+                .page(.appGroups),
                 .page(.appIcon),
                 .page(.dock),
-                .page(.menuBarInstances),
-                .page(.menuBarGroups),
-                .page(.appGroups),
                 .page(.colors),
             ]
         case .systemAndDevices:
