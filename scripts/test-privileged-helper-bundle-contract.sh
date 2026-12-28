@@ -46,7 +46,7 @@ chmod +x "$WORK/codesign"
 cat > "$WORK/strings" <<'SH'
 #!/usr/bin/env bash
 if [[ "${MOCK_REQUIREMENT:-1}" == "1" ]]; then
-    printf 'anchor apple generic and identifier "com.lingsmbp.StatusTrio"\n'
+    printf 'anchor apple generic and identifier "com.anwalld.DockTrio"\n'
 fi
 SH
 chmod +x "$WORK/strings"
@@ -61,7 +61,7 @@ make_app() {
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.lingsmbp.StatusTrio</string>
+    <string>com.anwalld.DockTrio</string>
     <key>STIncludesPrivilegedHelper</key>
     <$([[ "$include" == "true" ]] && echo true || echo false)/>
 </dict>
@@ -72,23 +72,23 @@ PLIST
         chmod +x "$root/Contents/Helpers/StatusTrioPowerHelper"
     fi
     if [[ "$plist" == "1" ]]; then
-        cat > "$root/Contents/Library/LaunchDaemons/com.lingsmbp.StatusTrio.PowerHelper.plist" <<PLIST
+        cat > "$root/Contents/Library/LaunchDaemons/com.anwalld.DockTrio.PowerHelper.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.lingsmbp.StatusTrio.PowerHelper</string>
+    <string>com.anwalld.DockTrio.PowerHelper</string>
     <key>BundleProgram</key>
     <string>Contents/Helpers/StatusTrioPowerHelper</string>
     <key>MachServices</key>
     <dict>
-        <key>com.lingsmbp.StatusTrio.PowerHelper</key>
+        <key>com.anwalld.DockTrio.PowerHelper</key>
         <true/>
     </dict>
     <key>AssociatedBundleIdentifiers</key>
     <array>
-        <string>com.lingsmbp.StatusTrio</string>
+        <string>com.anwalld.DockTrio</string>
     </array>
     <key>ThrottleInterval</key>
     <integer>1</integer>
@@ -137,7 +137,7 @@ expect_rejected "a helper without the embedded requirement" \
 # wait out the throttle instead of starting it again.
 make_app slow-restart true 1 1
 /usr/libexec/PlistBuddy -c 'Delete :ThrottleInterval' \
-    "$WORK/slow-restart/Contents/Library/LaunchDaemons/com.lingsmbp.StatusTrio.PowerHelper.plist"
+    "$WORK/slow-restart/Contents/Library/LaunchDaemons/com.anwalld.DockTrio.PowerHelper.plist"
 expect_rejected "a plist without the restart throttle" run "$WORK/slow-restart"
 
 # Positive control: a well-formed flagged bundle passes.
