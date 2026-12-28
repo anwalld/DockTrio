@@ -71,9 +71,9 @@ struct AppGroupsSettings: View {
     @ObservedObject var runtime: AppStatusRuntime
     @ObservedObject var localization: Localization
     var statusStore: SystemStatusStore? = nil
+    var inputSourceController: InputSourceController? = nil
     var previewIsDark: Binding<Bool>? = nil
-    var onOpenMainIcon: (() -> Void)? = nil
-    var onOpenMainColors: (() -> Void)? = nil
+    var onShowIconGuide: () -> Void = {}
 
     @Environment(\.settingsSearchReveal) private var revealRequest
     @Environment(\.displayScale) private var displayScale
@@ -81,6 +81,7 @@ struct AppGroupsSettings: View {
     @State private var fallbackDarkPreview: Bool?
     @State private var pageReveal = SettingsSearchRevealRequest(target: nil, token: 0)
     @State private var selectedIconID: UUID?
+    @State private var selectedTrioTarget: IconInstanceRowID?
     @State private var pending: Pending?
     @State private var expanded: String?
     @State private var listOnly = false
@@ -125,14 +126,37 @@ struct AppGroupsSettings: View {
         }
     }
 
+    private var ringInstances: [MenuBarInstance] {
+        store.menuBarInstances.instances.filter { $0.content.ring != nil }
+    }
+
     var body: some View {
-        SettingsPage(pinnedHeader: {
-            pinnedMenuBarPreview
-        }) {
-            if let icon = selectedIcon {
-                detailContent(for: icon)
+        Group {
+            if let trioTarget = selectedTrioTarget, let statusStore {
+                IconInstancesSectionView(
+                    store: store,
+                    statusStore: statusStore,
+                    localization: localization,
+                    previewIsDark: isDarkPreviewBinding,
+                    onShowIconGuide: onShowIconGuide,
+                    inputSourceController: inputSourceController,
+                    initialSelection: trioTarget,
+                    onBack: {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            selectedTrioTarget = nil
+                        }
+                    }
+                )
             } else {
-                overviewContent
+                SettingsPage(pinnedHeader: {
+                    pinnedMenuBarPreview
+                }) {
+                    if let icon = selectedIcon {
+                        detailContent(for: icon)
+                    } else {
+                        overviewContent
+                    }
+                }
             }
         }
         .environment(\.settingsSearchReveal, pageReveal)
@@ -141,6 +165,11 @@ struct AppGroupsSettings: View {
         .onChange(of: store.appStatusGroups.icons.map(\.id)) { ids in
             if let current = selectedIconID, !ids.contains(current) {
                 selectedIconID = nil
+            }
+        }
+        .onChange(of: store.menuBarInstances.instances.map(\.id)) { ids in
+            if case .instance(let id) = selectedTrioTarget, !ids.contains(id) {
+                selectedTrioTarget = nil
             }
         }
         .alert(item: $pending) { item in
@@ -250,7 +279,10 @@ struct AppGroupsSettings: View {
 
                             // Trio's own main menu-bar icon rendered at `store.iconSize` for direct 1:1 visual comparison.
                             Button {
-                                onOpenMainIcon?()
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    selectedIconID = nil
+                                    selectedTrioTarget = .main
+                                }
                             } label: {
                                 VStack(spacing: 2) {
                                     if let mainImage = trioMainIconPreviewImage(appearance: appearance, scale: scale) {
@@ -407,6 +439,10 @@ struct AppGroupsSettings: View {
             LazyVGrid(columns: columns, spacing: 16) {
                 mainIconOverviewCard
 
+                ForEach(ringInstances) { instance in
+                    ringInstanceOverviewCard(instance)
+                }
+
                 ForEach(store.appStatusGroups.icons) { icon in
                     let output = runtime.presentations.first { $0.id == icon.id }
                     AppGroupOverviewCard(
@@ -489,17 +525,101 @@ struct AppGroupsSettings: View {
                     .padding(12)
             }
 
-            HStack(spacing: 8) {
-                Button(localization.string(.settingsTabAppIcon)) {
-                    onOpenMainIcon?()
-                }
-                .controlSize(.small)
-                Button(localization.string(.settingsTabColors)) {
-                    onOpenMainColors?()
-                }
-                .controlSize(.small)
+            Text(localization.string(.settingsTabAppIcon) + " · " + localization.string(.settingsTabColors))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+        }
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                selectedIconID = nil
+                selectedTrioTarget = .main
             }
-            .padding(.horizontal, 12)
+        }
+        .accessibilityLabel(localization.string(.menuBarGroupsMainIcon))
+    }
+
+    private func ringInstanceOverviewCard(_ instance: MenuBarInstance) -> some View {
+        let appearance = MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkPreview) ?? .currentDrawing()
+        let name = MenuBarInstanceNaming.displayName(for: instance, localization: localization)
+        let small = ringInstancePreviewImage(instance, appearance: appearance, scale: displayScale, pointSize: nil)
+        let large = ringInstancePreviewImage(instance, appearance: appearance, scale: displayScale, pointSize: 120)
+        let resolvedSize = instance.content.ring?.appearance?.iconSize ?? store.iconSize
+        let sizePt = Int(resolvedSize.rounded())
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text(name)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text("\(sizePt) pt")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+
+                Spacer(minLength: 4)
+
+                if let rendered = small {
+                    ZStack {
+                        MenuBarPreviewBackdrop(isDarkBackground: isDarkPreview, cornerRadius: 6)
+                        Image(nsImage: rendered)
+                            .interpolation(.high)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                    }
+                    .fixedSize()
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+
+            Divider()
+                .opacity(0.35)
+                .padding(.horizontal, 12)
+
+            if let large {
+                Image(nsImage: large)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(maxHeight: 144)
+                    .padding(8)
+                    .background(MenuBarPreviewBackdrop(isDarkBackground: isDarkPreview, cornerRadius: SettingsMetrics.cardCorner))
+                    .padding(12)
+            }
+
+            HStack {
+                Text(instance.isEnabled ? localization.string(.appGroupsRunning) : localization.string(.appGroupsStopped))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { instance.isEnabled },
+                    set: { enabled in
+                        var updated = instance
+                        updated.isEnabled = enabled
+                        store.updateMenuBarInstance(updated)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 14)
             .padding(.bottom, 12)
         }
         .background(Color(nsColor: .controlBackgroundColor))
@@ -510,9 +630,51 @@ struct AppGroupsSettings: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            onOpenMainIcon?()
+            withAnimation(.easeInOut(duration: 0.16)) {
+                selectedIconID = nil
+                selectedTrioTarget = .instance(instance.id)
+            }
         }
-        .accessibilityLabel(localization.string(.menuBarGroupsMainIcon))
+        .accessibilityLabel(name)
+    }
+
+    private func ringInstancePreviewImage(
+        _ instance: MenuBarInstance,
+        appearance: NSAppearance,
+        scale: CGFloat,
+        pointSize: CGFloat?
+    ) -> NSImage? {
+        guard let fields = instance.content.ring else { return nil }
+        let scene = IconInstanceSceneBuilder.scene(
+            fields: fields,
+            store: store,
+            now: Date(),
+            tracker: HardwareRingStatusTracker()
+        )
+        let targetSize = pointSize ?? CGFloat(fields.appearance?.iconSize ?? store.iconSize)
+        return StatusIconRenderer.menuBarImage(
+            scene: scene,
+            size: targetSize,
+            scale: scale,
+            appearance: appearance
+        )
+    }
+
+    private func createRingInstance() {
+        guard store.menuBarInstances.instances.count < IconInstancesListModel.limit else { return }
+        let nextIndex = ringInstances.count + 1
+        let defaultName = localization.resolvedLanguage == .simplifiedChinese
+            ? "系统圆环 #\(nextIndex)"
+            : "Ring #\(nextIndex)"
+        let instance = MenuBarInstance(
+            name: defaultName,
+            content: .ring(IconLayerFields(settings: store))
+        )
+        store.updateMenuBarInstance(instance)
+        withAnimation(.easeInOut(duration: 0.16)) {
+            selectedIconID = nil
+            selectedTrioTarget = .instance(instance.id)
+        }
     }
 
     private func trioMainIconPreviewImage(appearance: NSAppearance, scale: CGFloat, pointSize: CGFloat) -> NSImage? {
@@ -556,50 +718,54 @@ struct AppGroupsSettings: View {
     }
 
     private var newIconCardTile: some View {
-        Button {
-            showCreateCardPicker = true
-        } label: {
-            VStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
-                        .foregroundStyle(Color.secondary.opacity(0.38))
-                        .frame(width: 58, height: 58)
-                    Image(systemName: "plus")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-                Text(localization.string(.appGroupsNew))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
+        let newRingLabel = localization.resolvedLanguage == .simplifiedChinese
+            ? "新建系统状态圆环"
+            : "New System Ring"
+        return VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
+                    .foregroundStyle(Color.secondary.opacity(0.38))
+                    .frame(width: 52, height: 52)
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: store.appStatusGroups.icons.isEmpty ? 210 : 254)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
-            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: [6, 5]))
-                    .foregroundStyle(Color.primary.opacity(0.16))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(runtime.apps.isEmpty)
-        .popover(isPresented: $showCreateCardPicker, arrowEdge: .bottom) {
-            AppStatusSearchablePickerPopover(
-                targetIcon: nil,
-                listOnly: $listOnly,
-                store: store,
-                runtime: runtime,
-                placeholder: searchAppsPlaceholder,
-                localization: localization,
-                onSelect: { app, _ in
-                    showCreateCardPicker = false
-                    addOrMoveApp(app, to: nil, openCreatedDetail: true)
+            VStack(spacing: 8) {
+                Button(localization.string(.appGroupsNew)) {
+                    showCreateCardPicker = true
                 }
-            )
+                .disabled(runtime.apps.isEmpty)
+                .popover(isPresented: $showCreateCardPicker, arrowEdge: .bottom) {
+                    AppStatusSearchablePickerPopover(
+                        targetIcon: nil,
+                        listOnly: $listOnly,
+                        store: store,
+                        runtime: runtime,
+                        placeholder: searchAppsPlaceholder,
+                        localization: localization,
+                        onSelect: { app, _ in
+                            showCreateCardPicker = false
+                            addOrMoveApp(app, to: nil, openCreatedDetail: true)
+                        }
+                    )
+                }
+
+                Button(newRingLabel) {
+                    createRingInstance()
+                }
+                .disabled(store.menuBarInstances.instances.count >= IconInstancesListModel.limit)
+            }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 254)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
+        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: [6, 5]))
+                .foregroundStyle(Color.primary.opacity(0.16))
+        )
     }
 
     // MARK: - Detail Configuration View (Drill-down on Click)

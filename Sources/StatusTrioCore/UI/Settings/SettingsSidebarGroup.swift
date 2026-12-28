@@ -33,9 +33,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         case .iconAndMenuBar:
             return [
                 .page(.appGroups),
-                .page(.appIcon),
                 .page(.dock),
-                .page(.colors),
             ]
         case .systemAndDevices:
             return [

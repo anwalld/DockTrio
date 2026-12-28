@@ -505,15 +505,15 @@ final class SettingsViewTests: XCTestCase {
     func testAppIconIsASinglePageLikeEveryOtherSection() {
         XCTAssertEqual(
             SettingsSidebarGroup.iconAndMenuBar.items.map(\.section),
-            [.appGroups, .appIcon, .dock, .colors]
+            [.appGroups, .dock]
         )
         let visibleGroups = SettingsSidebarGroup.scrollingGroups + [SettingsSidebarGroup.pinnedGroup]
         let visibleItems = visibleGroups.flatMap(\.items)
         XCTAssertEqual(Set(visibleItems.map(\.section)).count, visibleItems.count)
         XCTAssertEqual(
             IconEditorSegment.segments(forMainIcon: true),
-            [.appearance, .ring, .middle, .bottom],
-            "the main icon keeps its four editor segments inside the single page"
+            [.appearance, .ring, .middle, .bottom, .colors],
+            "the main icon keeps its five editor segments including colors inside the single page"
         )
         XCTAssertEqual(
             IconEditorSegment.segments(forMainIcon: false),

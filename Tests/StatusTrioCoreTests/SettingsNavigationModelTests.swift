@@ -20,7 +20,7 @@ final class SettingsNavigationModelTests: XCTestCase {
         let visibleGroups = SettingsSidebarGroup.scrollingGroups + [SettingsSidebarGroup.pinnedGroup]
         let listed = visibleGroups.flatMap(\.items)
         let expectedVisible: Set<SettingsView.Section> = [
-            .appGroups, .appIcon, .dock, .colors,
+            .appGroups, .dock,
             .battery, .network, .bluetooth, .audio, .brightness, .keepAwake,
             .popover, .general, .about,
         ]
@@ -39,7 +39,7 @@ final class SettingsNavigationModelTests: XCTestCase {
         }
         XCTAssertEqual(
             SettingsSidebarGroup.iconAndMenuBar.items.map(\.section),
-            [.appGroups, .appIcon, .dock, .colors]
+            [.appGroups, .dock]
         )
     }
 
@@ -50,7 +50,7 @@ final class SettingsNavigationModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SettingsSidebarGroup.iconAndMenuBar.items.map(\.id),
-            ["page.appGroups", "page.appIcon", "page.dock", "page.colors"]
+            ["page.appGroups", "page.dock"]
         )
         XCTAssertEqual(
             SettingsSidebarGroup.systemAndDevices.items.map(\.section),

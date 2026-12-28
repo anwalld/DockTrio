@@ -52,20 +52,35 @@ struct ColorsSectionView: View {
                 isDarkBackground: $previewIsDark
             )
         }) {
-            BatteryStatusColorsGroup(
-                context: iconEditor,
-                hasBattery: battery.isPresent && !store.isNoBatterySimulationActive,
-                showsReferenceDetails: false
+            ColorsSettingsContent(
+                store: store,
+                iconEditor: iconEditor,
+                hasBattery: battery.isPresent && !store.isNoBatterySimulationActive
             )
-            bluetoothGroup
-            airPodsGroup
-            systemMonitorGroup
-            panelGroup
-            SettingsHintRow(text: localization.string(.settingsColorsHint))
         }
         .onReceive(statusStore.$snapshot.map { $0.battery }.removeDuplicates()) {
             batterySlice = $0
         }
+    }
+}
+
+/// Reusable colour controls embedded inside the Main Icon's `颜色` segment and `ColorsSectionView`.
+struct ColorsSettingsContent: View {
+    @ObservedObject var store: SettingsStore
+    @ObservedObject var iconEditor: IconEditorContextBox
+    let hasBattery: Bool
+    @EnvironmentObject private var localization: Localization
+
+    var body: some View {
+        BatteryStatusColorsGroup(
+            context: iconEditor,
+            hasBattery: hasBattery,
+            showsReferenceDetails: false
+        )
+        bluetoothGroup
+        airPodsGroup
+        panelGroup
+        SettingsHintRow(text: localization.string(.settingsColorsHint))
     }
 
     /// The Bluetooth glyph colour (the middle icon) and the volume-indicator

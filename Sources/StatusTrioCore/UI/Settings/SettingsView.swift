@@ -807,9 +807,9 @@ struct SettingsView: View {
                 runtime: store.appStatusRuntime,
                 localization: localization,
                 statusStore: statusStore,
+                inputSourceController: inputSourceController,
                 previewIsDark: previewIsDarkBinding,
-                onOpenMainIcon: { navigation.select(.appIcon) },
-                onOpenMainColors: { navigation.select(.colors) }
+                onShowIconGuide: onShowIconGuide
             )
         case .menuBarGroups:
             MenuBarGroupsSectionView(

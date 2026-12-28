@@ -10,11 +10,12 @@ enum IconEditorSegment: String, CaseIterable, Identifiable, Hashable {
     case ring
     case middle
     case bottom
+    case colors
     case interaction
 
     var id: Self { self }
 
-    static let mainIconSegments: [IconEditorSegment] = [.appearance, .ring, .middle, .bottom]
+    static let mainIconSegments: [IconEditorSegment] = [.appearance, .ring, .middle, .bottom, .colors]
     static let instanceSegments: [IconEditorSegment] = [
         .appearance, .ring, .middle, .bottom, .interaction
     ]
@@ -30,6 +31,7 @@ enum IconEditorSegment: String, CaseIterable, Identifiable, Hashable {
         case .ring: return localization.string(.settingsAppIconSegmentArc)
         case .middle: return localization.string(.settingsAppIconSegmentMiddle)
         case .bottom: return localization.string(.settingsAppIconSegmentBottom)
+        case .colors: return localization.string(.settingsTabColors)
         case .interaction: return localization.string(.settingsAppIconSegmentInteraction)
         }
     }

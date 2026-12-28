@@ -20,6 +20,8 @@ struct IconInstancesSectionView: View {
     /// first so a text-instance link stays queued for the other page.
     var peekPendingMenuBarInstanceID: () -> UUID? = { nil }
     var consumePendingMenuBarInstance: () -> UUID? = { nil }
+    var initialSelection: IconInstanceRowID? = nil
+    var onBack: (() -> Void)? = nil
 
     @Environment(\.settingsSearchReveal) private var revealRequest
 
@@ -54,7 +56,9 @@ struct IconInstancesSectionView: View {
         onShowIconGuide: @escaping () -> Void,
         inputSourceController: InputSourceController? = nil,
         peekPendingMenuBarInstanceID: @escaping () -> UUID? = { nil },
-        consumePendingMenuBarInstance: @escaping () -> UUID? = { nil }
+        consumePendingMenuBarInstance: @escaping () -> UUID? = { nil },
+        initialSelection: IconInstanceRowID? = nil,
+        onBack: (() -> Void)? = nil
     ) {
         self.store = store
         self.statusStore = statusStore
@@ -64,6 +68,8 @@ struct IconInstancesSectionView: View {
         self.onShowIconGuide = onShowIconGuide
         self.peekPendingMenuBarInstanceID = peekPendingMenuBarInstanceID
         self.consumePendingMenuBarInstance = consumePendingMenuBarInstance
+        self.initialSelection = initialSelection
+        self.onBack = onBack
         _listModel = StateObject(wrappedValue: IconInstancesListModel(
             store: store,
             localization: localization
@@ -80,20 +86,29 @@ struct IconInstancesSectionView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            // Same master-detail shape as the Menu Bar Text Layout page: the list on
-            // the left, and the live preview pinned above the editor on the
-            // right. The list never disappears at the minimum window width: it
-            // gives up width first, leaving the editor a usable column.
-            HStack(spacing: 0) {
-                listColumn
-                    .frame(width: min(252, max(200, geometry.size.width * 0.34)))
-                Divider()
+        Group {
+            if onBack != nil {
                 editorColumn
+            } else {
+                GeometryReader { geometry in
+                    // Same master-detail shape as the Menu Bar Text Layout page: the list on
+                    // the left, and the live preview pinned above the editor on the
+                    // right. The list never disappears at the minimum window width: it
+                    // gives up width first, leaving the editor a usable column.
+                    HStack(spacing: 0) {
+                        listColumn
+                            .frame(width: min(252, max(200, geometry.size.width * 0.34)))
+                        Divider()
+                        editorColumn
+                    }
+                }
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            if let initialSelection {
+                listModel.selection = initialSelection
+            }
             let consumedInstance = applyPendingInstance()
             rebuildEditorForSelection()
             if !consumedInstance {
@@ -522,10 +537,36 @@ struct IconInstancesSectionView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(selectedName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .settingsRowAnchor(editorAnchorID)
+                HStack(spacing: 10) {
+                    if let onBack {
+                        Button {
+                            commitEditorName()
+                            onBack()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(L(.commonBack))
+                                    .font(.system(size: 12.5, weight: .medium))
+                            }
+                        }
+                    }
+
+                    Text(selectedName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .settingsRowAnchor(editorAnchorID)
+
+                    Spacer()
+
+                    if onBack != nil, !selectedIsMain {
+                        Button(role: .destructive) {
+                            instancePendingDeletion = listModel.selection
+                        } label: {
+                            Label(L(.menuBarEditorDelete), systemImage: "trash")
+                        }
+                    }
+                }
 
                 Picker("", selection: segmentBinding) {
                     ForEach(availableSegments) { item in
@@ -745,6 +786,12 @@ struct IconInstancesSectionView: View {
                 context: box,
                 statusStore: statusStore,
                 previewIsDark: $previewIsDark
+            )
+        case .colors:
+            ColorsSettingsContent(
+                store: store,
+                iconEditor: mainEditor,
+                hasBattery: hasBattery && !store.isNoBatterySimulationActive
             )
         case .interaction:
             if let instance = listModel.selectedInstance {
