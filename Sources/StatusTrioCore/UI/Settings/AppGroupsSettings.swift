@@ -127,7 +127,10 @@ struct AppGroupsSettings: View {
     }
 
     private var ringInstances: [MenuBarInstance] {
-        store.menuBarInstances.instances.filter { $0.content.ring != nil }
+        store.menuBarInstances.instances.filter {
+            guard let fields = $0.content.ring else { return false }
+            return fields.outerRingContent != .hardwareMonitor
+        }
     }
 
     var body: some View {

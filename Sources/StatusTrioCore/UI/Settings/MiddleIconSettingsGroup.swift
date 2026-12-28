@@ -234,7 +234,7 @@ struct MiddleIconSettingsGroup: View {
                 : nil,
             selection: context.binding(get: { $0.connectionCenterSource },
                                        write: { $0.connectionCenterSource = $1 }),
-            options: ConnectionCenterSource.allCases,
+            options: ConnectionCenterSource.allCases.filter { $0 != .hardwareMetric },
             caption: { sourceLabel($0) },
             preview: {
                 MiddleIconSourcePreview(

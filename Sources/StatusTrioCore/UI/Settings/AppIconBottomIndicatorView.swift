@@ -174,7 +174,7 @@ struct AppIconBottomIndicatorView: View {
             accessibilityIdentifier: "appIcon.bottomIndicatorSource",
             selection: context.binding(get: { $0.bottomIndicatorSource },
                                        write: { $0.bottomIndicatorSource = $1 }),
-            options: BottomIndicatorSource.allCases,
+            options: BottomIndicatorSource.allCases.filter { $0 != .metric },
             caption: { source in
                 switch source {
                 case .volume: return localization.string(.settingsBottomIndicatorSourceVolume)

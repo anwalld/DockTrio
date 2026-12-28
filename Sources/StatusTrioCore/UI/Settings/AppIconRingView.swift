@@ -137,7 +137,7 @@ struct AppIconRingView: View {
                 accessibilityIdentifier: "appIcon.outerRingContent",
                 selection: context.binding(get: { $0.outerRingContent },
                                            write: { $0.outerRingContent = $1 }),
-                options: OuterRingContent.allCases,
+                options: OuterRingContent.allCases.filter { $0 != .hardwareMonitor },
                 caption: { ringContentLabel($0) },
                 preview: { OuterRingContentPreview(content: $0, store: store) }
             )
@@ -282,7 +282,7 @@ struct AppIconRingView: View {
                 subtitle: localization.string(.settingsRingAirPodsFallbackDescription),
                 selection: context.binding(get: { $0.airPodsRingFallback },
                                            write: { $0.airPodsRingFallback = $1 }),
-                options: AirPodsRingFallback.allCases,
+                options: AirPodsRingFallback.allCases.filter { $0 != .hardwareMonitor },
                 label: { fallbackLabel($0) }
             )
         }
