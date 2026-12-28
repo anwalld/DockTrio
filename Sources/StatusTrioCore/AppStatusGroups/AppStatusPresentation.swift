@@ -1,0 +1,184 @@
+import CoreGraphics
+import Foundation
+
+struct AppObservation: Equatable, Sendable {
+    let condition: AppCondition
+    let sequence: UInt64
+    static let unknown = Self(condition: .unknown, sequence: 0)
+
+    func outranks(_ other: Self) -> Bool {
+        (condition.priority, sequence) > (other.condition.priority, other.sequence)
+    }
+}
+
+struct AppTaskResults: Sendable {
+    enum Recovery { case immediate, delayed(TimeInterval), acknowledge }
+    struct Result: Identifiable, Equatable, Sendable {
+        let id: UUID
+        let app: String
+        let observation: AppObservation
+        let deadline: TimeInterval?
+    }
+    private(set) var results: [Result] = []
+    private var seen: [UUID] = []
+
+    mutating func finish(id: UUID, app: String, outcome: AppObservation, recovery: Recovery, now: TimeInterval) {
+        guard !seen.contains(id), !results.contains(where: { $0.id == id }) else { return }
+        seen.append(id)
+        if seen.count > 256 { seen.removeFirst() }
+        let deadline: TimeInterval?
+        switch recovery {
+        case .immediate: return
+        case .delayed(let delay): deadline = now + delay
+        case .acknowledge: deadline = nil
+        }
+        results.append(.init(id: id, app: app, observation: outcome, deadline: deadline))
+    }
+
+    mutating func acknowledge(_ id: UUID) { results.removeAll { $0.id == id } }
+    mutating func expire(at time: TimeInterval) { results.removeAll { ($0.deadline ?? .infinity) <= time } }
+}
+
+extension AppStatusMember {
+    // Position bindings always have a process state. Optional adapters add detail
+    // without changing the user's persisted opt-ins, including legacy bindings.
+    var observationSignals: [AppSignal] {
+        guard position != nil else { return [] }
+        return AppSignal.allCases.filter { $0 == .running || ($0 != .messages && signals.contains($0)) }
+    }
+}
+
+struct AppStatusRow: Equatable, Identifiable, Sendable {
+    let member: AppStatusMember
+    let app: DiscoveredApp?
+    let observations: [AppObservation]
+    let unread: AggregateMemberUnreadDetail?
+    let results: [AppTaskResults.Result]
+    var connectionRestricted = false
+    var id: String { member.id }
+    var name: String { app?.name ?? id }
+    var observationSignals: [AppSignal] { member.observationSignals }
+    var dominant: AppObservation {
+        (observations + results.map(\.observation)).reduce(.unknown) { best, next in
+            // A verified tunnel is more specific than this same app's process state.
+            if next.condition == .tunnel && best.condition == .active { return next }
+            if next.condition == .active && best.condition == .tunnel { return best }
+            return next.outranks(best) ? next : best
+        }
+    }
+    var incomplete: Bool {
+        if member.position == nil { return false }
+        if app == nil || connectionRestricted { return true }
+        if observations.contains(where: { $0.condition == .unknown }) { return true }
+        if let unread, unread.countsTowardBadge, case .unknown = unread.evidence { return true }
+        return false
+    }
+}
+
+struct AppStatusPresentation: Equatable, Identifiable, Sendable {
+    let icon: AppStatusIcon
+    let rows: [AppStatusRow]
+    let scene: IconSceneState
+    let activity: SystemProtectionActivitySnapshot
+    var bottomPercent: Int? = nil
+    var unreadSummary: AggregateUnreadSummary? = nil
+    var id: UUID { icon.id }
+    var available: Bool { rows.contains { $0.app != nil } }
+
+    struct Section: Identifiable {
+        let id: Int?
+        let rows: [AppStatusRow]
+        var incomplete: Bool { rows.contains { $0.incomplete } }
+    }
+
+    var sections: [Section] {
+        let grouped = Dictionary(grouping: rows) { $0.member.position }
+        return ((0...icon.pointCount).map(Optional.some) + [nil]).compactMap { slot in
+            grouped[slot].map { Section(id: slot, rows: $0) }
+        }
+    }
+}
+
+enum AppStatusArtwork: Sendable {
+    case template(CGImage)
+    case application(CGImage)
+
+    var image: CGImage {
+        switch self {
+        case .template(let image), .application(let image): image
+        }
+    }
+
+    var isTemplate: Bool {
+        if case .template = self { return true }
+        return false
+    }
+}
+
+extension IconPresentationMapper {
+    static func aggregate(icon: AppStatusIcon, rows: [AppStatusRow], badge: AggregateSharedBadge,
+                          activity: SystemProtectionActivitySnapshot, bottomPercent: Int? = nil,
+                          artwork: (DiscoveredApp) -> AppStatusArtwork? = { _ in nil }) -> IconSceneState {
+        var images: [Int: CGImage] = [:]
+        var templateSlots = Set<Int>()
+        func winner(_ position: Int) -> AppStatusRow? {
+            let selected = rows.filter { $0.member.position == position && $0.app != nil }.reduce(nil as AppStatusRow?) { best, row in
+                guard let best else { return row }
+                return row.dominant.outranks(best.dominant) ? row : best
+            }
+            if let app = selected?.app, let source = artwork(app) {
+                images[position] = source.image
+                if source.isTemplate { templateSlots.insert(position) }
+            }
+            return selected
+        }
+        let center: AggregateCenterVisual
+        if let row = winner(0) {
+            let state = row.dominant.condition
+            center = state == .unknown ? .unknownQuestionMark : .statusDisc(color: row.member.color(for: state), symbolName: nil)
+        } else {
+            center = .foldOnlyContainerGlyph
+        }
+        let points: [AggregateOuterPointVisual] = (0..<icon.pointCount).map { index in
+            guard let row = winner(index + 1), row.dominant.condition != .unknown else { return .unknownHollow }
+            return .filled(color: row.member.color(for: row.dominant.condition))
+        }
+        var activityKinds: [Set<SystemProtectionAccessKind>] = []
+        let bottom: AggregateBottomActivityVisual
+        switch icon.bottomSource {
+        case .none: bottom = .hidden
+        case .activity:
+            bottom = AggregateIconSceneState.bottomVisual(from: activity, enabled: true)
+            activityKinds = activity.verifiedSources?.prefix(AggregateIconSceneState.footerDotLimit).map(\.accessKinds) ?? []
+        case .unreadDots, .unreadLength:
+            switch badge {
+            case .none:
+                let enabled = rows.compactMap(\.unread).filter(\.countsTowardBadge)
+                let known = !enabled.isEmpty && enabled.allSatisfy {
+                    if case .unknown = $0.evidence { return false }
+                    return true
+                }
+                bottom = known ? .unreadDots(count: 0) : .unavailable
+            case .dot:
+                bottom = .unreadSignal
+            case .count(let total):
+                bottom = icon.bottomSource == .unreadDots
+                    ? .unreadDots(count: total)
+                    : .unreadLength(count: total, degreesPerItem: icon.unreadDegreesPerItem)
+            }
+        case .battery, .volume:
+            if let bottomPercent, (0...100).contains(bottomPercent) { bottom = .metric(percent: bottomPercent) }
+            else { bottom = .unavailable }
+        }
+        let visibleBadge: AggregateSharedBadge
+        if !icon.showsUnreadBadge { visibleBadge = .none }
+        else if case .count(let total) = badge { visibleBadge = .count(rawTotal: min(100, total)) }
+        else { visibleBadge = badge }
+        return IconSceneState(aggregate: .init(pointCount: icon.pointCount, points: points, center: center,
+                                              bottomActivity: bottom, badge: visibleBadge,
+                                              slotScales: icon.slotScales, artwork: images, templateSlots: templateSlots,
+                                              centerSizePercentage: icon.centerSizePercentage,
+                                              footerStrokePercentage: icon.footerStrokePercentage,
+                                              activityKinds: activityKinds))
+    }
+}

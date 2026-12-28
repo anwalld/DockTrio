@@ -1,0 +1,9 @@
+Status Trio
+Copyright 2026 lingyired
+
+DockTrio
+Modified by anwalld, 2026.
+Derived from Status Trio commit 7fbb78ef6482a869310e5814908d6358ce48ca00.
+Changes include application status groups, menu bar template rendering,
+optional Dock badge readings, and an independent Sparkle preview channel.
+No affiliation with or endorsement by the original authors is implied.
