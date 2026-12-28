@@ -44,15 +44,21 @@ const minimal = '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><chann
 let full = null;
 try {
   const appcast = readFileSync('appcast.xml');
-  const match = appcast.toString().match(/<enclosure\s+url="([^"]+)"[\s\S]*?sparkle:edSignature="([^"]+)"[\s\S]*?length="([0-9]+)"/);
-  if (match) {
-    const dir = mkdtempSync(join(tmpdir(), 'gitee-probe-'));
+  const { url, length, signature } = JSON.parse(execFileSync('python3', ['-c', `
+import json, sys, xml.etree.ElementTree as ET
+attrs = ET.parse(sys.stdin.buffer).find('./channel/item/enclosure').attrib
+print(json.dumps(dict(url=attrs['url'], length=attrs['length'],
+    signature=attrs['{http://www.andymatuschak.org/xml-namespaces/sparkle}edSignature'])))
+`], { input: appcast, encoding: 'utf8' }));
+  const dir = mkdtempSync(join(tmpdir(), 'gitee-probe-'));
+  try {
     writeFileSync(join(dir, 'source.xml'), appcast);
     writeFileSync(join(dir, 'map.json'), JSON.stringify({
-      [match[1]]: { url: 'https://gitee.com/' + repo + '/attach_files/0/download/probe.dmg', length: Number(match[3]), signature: match[2] },
+      [url]: { url: 'https://gitee.com/' + repo + '/attach_files/0/download/probe.dmg', length, signature },
     }));
     execFileSync('python3', ['scripts/generate-gitee-appcast.py', join(dir, 'source.xml'), join(dir, 'map.json'), join(dir, 'out.xml'), repo]);
     full = readFileSync(join(dir, 'out.xml'));
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 } catch (error) {
