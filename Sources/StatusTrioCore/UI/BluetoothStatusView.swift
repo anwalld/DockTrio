@@ -63,6 +63,7 @@ struct BluetoothStatusView: View {
     var appleDeviceLastSuccessfulIDs: Set<AppleDeviceID>? = nil
     var trustedDiscoveryGeneration: UInt64 = 0
     var listOptions: BluetoothDeviceListOptions = .standard
+    var deviceFilter: AppStatusPanelModule.DeviceFilter = .all
     var showsRadioPowerControl = true
     var showsBluetoothInStatusPanel = true
     var listeningModePresentations: [String: BluetoothListeningModePresentation] = [:]
@@ -130,7 +131,8 @@ struct BluetoothStatusView: View {
 
     private var displayedDevices: [BluetoothDevice] {
         guard !isRadioOff else { return [] }
-        return isShowingCachedDevices ? controller.cachedDevices : controller.devices
+        let devices = isShowingCachedDevices ? controller.cachedDevices : controller.devices
+        return deviceFilter == .all ? devices : devices.filter { deviceFilter.includes($0.kind) }
     }
 
     /// Cached rows only need to read as a normal available list while loading;

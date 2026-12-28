@@ -14,8 +14,8 @@ final class AppStatusRuntime: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var snapshots: AnyPublisher<StatusSnapshot, Never>?
     private var metricSubscription: AnyCancellable?
-    private var metricDemand = Set<AppStatusBottomSource>()
-    private var percentages: [AppStatusBottomSource: Int] = [:]
+    private var metricDemand = Set<AggregationMetric>()
+    private var readings: [AggregationMetric: AggregationMetric.Reading] = [:]
     let artworkSource = AppStatusArtworkSource()
     private var artworkTask: Task<Void, Never>?
     private var artworkTargets: [String: DiscoveredApp] = [:]
@@ -39,6 +39,11 @@ final class AppStatusRuntime: ObservableObject {
     private var evidence: [String: AppUnreadEvidence] = [:]
     private static let clearKey = "appStatus.localAcknowledgments"
     private var active = false
+    private var dockEnabled = true
+
+    private var visibleIcons: [AppStatusIcon] {
+        config.icons.filter { config.isDisplayed($0, dock: dockEnabled) }
+    }
 
     private let tunnelReader: any MihomoTunnelReading
     private let interfaces: @Sendable () -> Set<String>
@@ -79,9 +84,12 @@ final class AppStatusRuntime: ObservableObject {
         guard !active else { return }
         active = true
         self.snapshots = snapshots
-        store.$appStatusGroups.removeDuplicates().sink { [weak self] config in
-            self?.apply(config)
-        }.store(in: &subscriptions)
+        store.$appStatusGroups.removeDuplicates()
+            .combineLatest(store.$appIconVisibility.map(\.showsDockIcon).removeDuplicates())
+            .sink { [weak self] config, enabled in
+                self?.dockEnabled = enabled
+                self?.apply(config)
+            }.store(in: &subscriptions)
     }
 
     func start(store: SettingsStore, snapshots: AnyPublisher<StatusSnapshot, Never>? = nil) {
@@ -177,31 +185,32 @@ final class AppStatusRuntime: ObservableObject {
                     invalidate(member.id)
                     continue
                 }
-                if target.id != icon.id {
+                if target.id != icon.id && !next.icons.contains(where: {
+                    $0.id == icon.id && $0.members.contains { $0.id == member.id }
+                }) {
                     unread.migrateMember(bundleID: member.id, from: icon.id, to: target.id)
                 }
             }
         }
-        let retained = Set(next.icons.flatMap(\.members).filter {
-            $0.position != nil && $0.signals.contains(.messages)
+        config = next
+        let retained = Set(visibleIcons.flatMap(\.members).filter {
+            $0.readsBadge
         }.map(\.id))
         evidence = evidence.filter { retained.contains($0.key) }
-        let tasks = Set(next.icons.flatMap(\.members).filter { $0.position != nil && $0.signals.contains(.task) }.map(\.id))
+        let tasks = Set(visibleIcons.flatMap(\.members).filter { $0.position != nil && $0.signals.contains(.task) }.map(\.id))
         for event in events.results where !tasks.contains(event.app) { events.acknowledge(event.id) }
         scheduleExpiration()
-        config = next
         persistClears()
         reconcile()
     }
 
     private func reconcile() {
-        let members = config.icons.flatMap(\.members).filter { $0.position != nil }
+        let members = visibleIcons.flatMap(\.members).filter { $0.position != nil }
         reconcileArtwork()
-        reconcileBadges(members)
-        let sources = Set(config.icons.filter { icon in
-            active && icon.bottomSource != .none && icon.members.contains { member in apps.contains { $0.matches(member) } }
-        }.map(\.bottomSource))
-        reconcileMetrics(sources.intersection([.battery, .volume]))
+        reconcileBadges(visibleIcons.flatMap(\.members))
+        // System sources are independent of application installation, including on blank presets.
+        let sources = active ? Set(visibleIcons.map(\.bottomSource)) : []
+        reconcileMetrics(active ? Set(visibleIcons.flatMap(\.metricDemand)) : [])
         if sources.contains(.activity) && supportsActivitySnapshot() {
             startActivity()
         } else if activityTask != nil {
@@ -233,7 +242,7 @@ final class AppStatusRuntime: ObservableObject {
 
     static func badgeApplications(members: [AppStatusMember], apps: [DiscoveredApp]) -> [String: DiscoveredApp] {
         var targets: [String: DiscoveredApp] = [:]
-        for member in members where member.position != nil && member.signals.contains(.messages) {
+        for member in members where member.readsBadge {
             if let app = apps.first(where: { $0.matches(member) }) { targets[app.id] = app }
         }
         return targets
@@ -249,26 +258,17 @@ final class AppStatusRuntime: ObservableObject {
         publish()
     }
 
-    private func reconcileMetrics(_ demand: Set<AppStatusBottomSource>) {
+    private func reconcileMetrics(_ demand: Set<AggregationMetric>) {
         guard demand != metricDemand else { return }
         metricDemand = demand
         metricSubscription = nil
-        percentages = [:]
+        readings = [:]
         guard !demand.isEmpty, let snapshots else { return }
         metricSubscription = snapshots.map { snapshot in
-            var values: [AppStatusBottomSource: Int] = [:]
-            if demand.contains(.battery), snapshot.battery.isPresent,
-               let value = snapshot.battery.rawPercentage,
-               (0...100).contains(value) {
-                values[.battery] = value
-            }
-            if demand.contains(.volume), let value = snapshot.volume.scalar, (0...1).contains(value) {
-                values[.volume] = snapshot.volume.isMuted ? 0 : Int((100 * value).rounded())
-            }
-            return values
+            Dictionary(uniqueKeysWithValues: demand.map { ($0, $0.reading(snapshot)) })
         }.removeDuplicates().sink { [weak self] values in
-            guard let self, self.percentages != values else { return }
-            self.percentages = values
+            guard let self, self.metricDemand == demand, self.readings != values else { return }
+            self.readings = values
             self.publish()
         }
     }
@@ -354,7 +354,7 @@ final class AppStatusRuntime: ObservableObject {
 
     private var messageMembers: [UUID: [String]] {
         Dictionary(uniqueKeysWithValues: config.icons.map { icon in
-            (icon.id, icon.members.filter { $0.position != nil && $0.signals.contains(.messages) }.map(\.id))
+            (icon.id, icon.members.filter { $0.readsBadge }.map(\.id))
         })
     }
 
@@ -372,9 +372,9 @@ final class AppStatusRuntime: ObservableObject {
     }
 
     func finishTask(id: UUID, app: String, outcome: AppCondition, recovery: AppTaskResults.Recovery) {
-        guard let member = config.owner(of: app)?.members.first(where: { $0.id == app }),
-              apps.contains(where: { $0.matches(member) }),
-              member.position != nil, member.signals.contains(.task) else { return }
+        guard let member = visibleIcons.flatMap(\.members).first(where: {
+            $0.id == app && $0.position != nil && $0.signals.contains(.task)
+        }), apps.contains(where: { $0.matches(member) }) else { return }
         sequence &+= 1
         events.finish(id: id, app: app, outcome: .init(condition: outcome, sequence: sequence),
                       recovery: recovery, now: ProcessInfo.processInfo.systemUptime)
@@ -404,7 +404,8 @@ final class AppStatusRuntime: ObservableObject {
 
     /// Called only for a verified adapter, never inferred from a process exit.
     func updateUnread(_ value: AppUnreadEvidence, for app: String) {
-        guard let owner = config.owner(of: app), messageMembers[owner.id]?.contains(app) == true,
+        let members = messageMembers
+        guard let owner = visibleIcons.first(where: { members[$0.id]?.contains(app) == true }),
               let member = owner.members.first(where: { $0.id == app }),
               apps.contains(where: { $0.matches(member) }) else { return }
         evidence[app] = value
@@ -447,7 +448,7 @@ final class AppStatusRuntime: ObservableObject {
         guard active else { return }
         let installed = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
         var targets: [String: DiscoveredApp] = [:]
-        for member in config.icons.flatMap(\.members) {
+        for member in visibleIcons.flatMap(\.members) {
             if let app = installed[member.id], app.matches(member) { targets[member.id] = app }
         }
         guard targets != artworkTargets else { return }
@@ -496,15 +497,20 @@ final class AppStatusRuntime: ObservableObject {
                     values.append(value)
                 }
                 return AppStatusRow(member: member, app: app, observations: values, unread: detail,
-                                    results: events.results.filter { $0.app == member.id },
-                                    connectionRestricted: restricted.contains(member.id))
+                                    results: member.position != nil && member.signals.contains(.task)
+                                        ? events.results.filter { $0.app == member.id } : [],
+                                    connectionRestricted: member.signals.contains(.connection) && restricted.contains(member.id))
             }
             let activity = icon.showsActivity
                 ? SystemProtectionActivityReader.validated(self.activity, nowMonotonic: SystemProtectionActivityReader.currentMonotonicSeconds())
                 : .unavailable(reason: .unsupportedOrMissingState)
-            let percent = rows.contains { $0.app != nil } ? percentages[icon.bottomSource] : nil
+            let percent: Int? = switch icon.bottomSource {
+            case .battery: readings[.battery]?.percent
+            case .volume: readings[.volume]?.percent
+            default: nil
+            }
             let scene = IconPresentationMapper.aggregate(icon: icon, rows: rows, badge: summary.badge,
-                                                         activity: activity, bottomPercent: percent) { app in
+                                                         activity: activity, bottomPercent: percent, readings: readings) { app in
                 self.artwork[app.id]
             }
             next.append(.init(icon: icon, rows: rows, scene: scene, activity: activity,
@@ -512,7 +518,7 @@ final class AppStatusRuntime: ObservableObject {
         }
         observations = fresh
         if presentations != next { presentations = next }
-        let dock = next.first { $0.id == config.dockID && $0.available }?.scene
+        let dock = next.first { $0.id == config.dockID }?.scene
         if dockScene != dock { dockScene = dock }
     }
 }

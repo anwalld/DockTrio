@@ -131,7 +131,7 @@ final class IconInstancesListModel: ObservableObject {
     }
 
     var ringInstances: [MenuBarInstance] {
-        store.menuBarInstances.instances.filter { $0.isDockTrioSupportedRing }
+        store.menuBarInstances.instances.filter { $0.content.isRing }
     }
 
     /// The total instance count counts text rows too: the ceiling is shared,

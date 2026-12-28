@@ -156,9 +156,12 @@ final class AppStatusMenu: NSObject {
     private let runtime: AppStatusRuntime
     private let text: Localization
     private let statusStore: SystemStatusStore?
-    private let makeInteractivePanel: ((AnyView, [PopupSection], StatusPanelLayoutMetrics, @escaping () -> Void) -> AnyView?)?
+    private let makeInteractivePanel: ((AnyView, AppStatusPanelOptions, StatusPanelLayoutMetrics, @escaping () -> Void) -> AnyView?)?
     private let onInteractivePanelClose: (() -> Void)?
     private let provider: any MenuBarStatusBarProviding
+    var releaseDockAnchor: (() -> Void)?
+    private var presentedFromDock = false
+    var dockAnchor: ((NSPoint) -> (view: NSView, preferredEdge: NSRectEdge, dockInset: NSEdgeInsets))?
     private let settings: () -> Void
     private let dismiss: () -> Void
     private let quit: () -> Void
@@ -187,7 +190,7 @@ final class AppStatusMenu: NSObject {
     private let appearance = ApplicationAppearanceObservation()
 
     init(store: SettingsStore, text: Localization, statusStore: SystemStatusStore? = nil,
-         makeInteractivePanel: ((AnyView, [PopupSection], StatusPanelLayoutMetrics, @escaping () -> Void) -> AnyView?)? = nil,
+         makeInteractivePanel: ((AnyView, AppStatusPanelOptions, StatusPanelLayoutMetrics, @escaping () -> Void) -> AnyView?)? = nil,
          onInteractivePanelClose: (() -> Void)? = nil,
          provider: any MenuBarStatusBarProviding = SystemStatusBar(),
          settings: @escaping () -> Void, dismiss: @escaping () -> Void,
@@ -213,11 +216,12 @@ final class AppStatusMenu: NSObject {
         runtime.$presentations.combineLatest(store.$iconSize.removeDuplicates())
             .sink { [weak self] outputs, size in self?.sync(outputs, defaultSize: size) }
             .store(in: &subscriptions)
-        store.$showsPanelOnHover.removeDuplicates()
+        store.$showsPanelOnHover.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.reconcileHoverMonitoring() }
             .store(in: &subscriptions)
         store.$panelBackgroundStyle.dropFirst().sink { [weak self] style in
-            self?.panel?.applyBackgroundStyle(style)
+            guard let self, let openID else { return }
+            panel?.applyBackgroundStyle(store.appStatusGroups.icons.first { $0.id == openID }?.panelOptions?.material ?? style)
         }.store(in: &subscriptions)
         text.$resolvedLanguage.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self else { return }
@@ -270,7 +274,7 @@ final class AppStatusMenu: NSObject {
     }
 
     func sync(_ outputs: [AppStatusPresentation], defaultSize: Double? = nil) {
-        let visible = outputs.filter(\.available)
+        let visible = outputs.filter { $0.icon.showsInMenuBar }
         let ids = Set(visible.map(\.id))
         for id in Array(items.keys) where !ids.contains(id) {
             if id == openID { panel?.close() }
@@ -315,7 +319,7 @@ final class AppStatusMenu: NSObject {
     // MARK: - Hover presentation
 
     private func reconcileHoverMonitoring() {
-        guard store.showsPanelOnHover, !items.isEmpty else {
+        guard items.keys.contains(where: { allowsHover($0) }) else {
             removeHoverMonitoring()
             return
         }
@@ -354,11 +358,15 @@ final class AppStatusMenu: NSObject {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    private func allowsHover(_ id: UUID) -> Bool {
+        store.appStatusGroups.icons.first { $0.id == id }?.panelOptions?.hover ?? store.showsPanelOnHover
+    }
+
     private func refreshHoverState() {
-        guard store.showsPanelOnHover else { return }
         let point = NSEvent.mouseLocation
         let buttonFrames = items.compactMap { id, item -> (UUID, NSRect)? in
-            buttonFrameOnScreen(for: item).map { (id, $0) }
+            guard allowsHover(id) else { return nil }
+            return buttonFrameOnScreen(for: item).map { (id, $0) }
         }
         let panelFrames = panel.map { [$0.frame] } ?? []
         let presentation = PopoverHoverPresentation(
@@ -418,46 +426,91 @@ final class AppStatusMenu: NSObject {
         hoverIntent.cancel()
     }
 
-    private func presentPanel(for id: UUID, anchor sender: NSStatusBarButton, byHover: Bool) {
+    func dismissPanel() {
+        cancelHoverTransition()
         panel?.close()
+    }
+
+    func openFromDock(_ id: UUID, point: NSPoint) -> Bool {
+        guard let icon = store.appStatusGroups.icons.first(where: { $0.id == id }) else { return false }
+        dismissPanel()
         dismiss()
+        if !performClickAction(icon) {
+            guard let anchor = dockAnchor?(point) else { return false }
+            presentedFromDock = true
+            presentPanel(for: id, anchor: anchor.view, byHover: false,
+                         preferredEdge: anchor.preferredEdge, dockInset: anchor.dockInset)
+        }
+        return true
+    }
+
+    private func performClickAction(_ icon: AppStatusIcon) -> Bool {
+        let options = icon.resolvedPanel
+        switch options.action {
+        case .panel, .battery, .wifi, .inputSource, .cpu: return false
+        case .mute: statusStore?.toggleMute()
+        case .refresh: statusStore?.refreshAll()
+        case .settings: settings()
+        case .none: break
+        case .application:
+            guard let app = runtime.presentations.first(where: { $0.id == icon.id })?.rows
+                .first(where: { $0.id == options.applicationID })?.app else {
+                settings()
+                return true
+            }
+            runtime.openApplication(app)
+        }
+        return true
+    }
+
+    private func presentPanel(for id: UUID, anchor sender: NSView, byHover: Bool,
+                              preferredEdge: NSRectEdge = .minY, dockInset: NSEdgeInsets = DockReveal.noInset) {
+        guard let icon = store.appStatusGroups.icons.first(where: { $0.id == id }),
+              !byHover || allowsHover(id) else { return }
+        panel?.close()
+        if byHover { dismiss() }
         let window = AnchoredStatusPanel()
-        let enabledSections = (store.appStatusGroups.icons.first(where: { $0.id == id })?.panelSections ?? [])
-            .compactMap(PopupSection.init(rawValue:))
-            .filter { $0 != .hardwareMonitor }
-        let closePanel: () -> Void = { [weak self] in self?.panel?.close() }
-        if !enabledSections.isEmpty,
+        var options = icon.resolvedPanel
+        if byHover { options.action = .panel }
+        let style = options.material ?? store.panelBackgroundStyle
+        let closePanel: () -> Void = { [weak window] in window?.close() }
+        if !options.sections.isEmpty || options.action.detailSection != nil,
            let interactiveRoot = makeInteractivePanel?(
                AnyView(AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text)),
-               enabledSections,
+               options,
                window.layoutMetrics,
                closePanel
            ) {
             panelUsesInteractiveSystemSections = true
-            window.installContent(StatusPanelHostingController(rootView: interactiveRoot), backgroundStyle: store.panelBackgroundStyle)
+            window.installContent(StatusPanelHostingController(rootView: interactiveRoot), backgroundStyle: style, contentWidth: options.panelWidth)
         } else {
             panelUsesInteractiveSystemSections = false
             let view = AppStatusPanel(
                 id: id,
                 runtime: runtime,
                 text: text,
-                statusStore: statusStore,
+                width: options.panelWidth,
                 settings: { [weak self] in
-                    self?.panel?.close()
+                    closePanel()
                     self?.settings()
                 },
                 quit: quit,
                 dismissPanel: closePanel
             )
-            window.installContent(StatusPanelHostingController(rootView: view), backgroundStyle: store.panelBackgroundStyle)
+            window.installContent(StatusPanelHostingController(rootView: view), backgroundStyle: style, contentWidth: options.panelWidth)
         }
         window.onClose = { [weak self] in self?.endPresentation() }
         panel = window
         openID = id
         panelPresentedByHover = byHover
-        window.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-        dismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.panel?.close() }
+        let reveal = StatusBarController.resolvedRevealStyle(
+            byHover ? .hoverDrop : .fade, sideDetailsEnabled: false,
+            animation: options.transition ?? store.panelOpenAnimation
+        )
+        window.show(relativeTo: sender.bounds, of: sender, preferredEdge: preferredEdge,
+                    dockInset: dockInset, revealStyle: reveal)
+        dismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak window] _ in
+            Task { @MainActor [weak window] in window?.close() }
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             if let self, event.window !== panel, !items.values.contains(where: { $0.button?.window === event.window }) {
@@ -470,25 +523,34 @@ final class AppStatusMenu: NSObject {
     @objc private func clicked(_ sender: NSStatusBarButton) {
         guard let id = items.first(where: { $0.value.button === sender })?.key,
               let icon = store.appStatusGroups.icons.first(where: { $0.id == id }) else { return }
-        let wasPinnedOpen = openID == id && !panelPresentedByHover
+        let wasClickOpen = openID == id && !panelPresentedByHover
         cancelHoverTransition()
-        if openID == id, panelPresentedByHover, NSApp.currentEvent?.type != .rightMouseUp {
-            panelPresentedByHover = false
-            return
-        }
         panel?.close()
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
+            let manage = menu.addItem(withTitle: text.string(.menuSettings),
+                                      action: #selector(openSettings), keyEquivalent: "")
+            manage.target = self
+            menu.addItem(.separator())
             let remove = menu.addItem(withTitle: text.string(.menuBarGroupsDelete) + " #\(icon.number)…",
                                      action: #selector(confirmRemoval(_:)), keyEquivalent: "")
             remove.target = self
             remove.representedObject = id
+            menu.autoenablesItems = false
+            remove.isEnabled = store.appStatusGroups.canRemove(id, dock: store.showsDockIcon)
+            if !remove.isEnabled {
+                remove.title = aggregationText(text, "至少保留一个可见入口", "Keep one visible entry")
+            }
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
             return
         }
-        guard !wasPinnedOpen else { return }
+        guard !wasClickOpen else { return }
+        dismiss()
+        guard !performClickAction(icon) else { return }
         presentPanel(for: id, anchor: sender, byHover: false)
     }
+
+    @objc private func openSettings() { settings() }
 
     private func endPresentation() {
         if let dismissMonitor { NSEvent.removeMonitor(dismissMonitor) }
@@ -496,6 +558,10 @@ final class AppStatusMenu: NSObject {
         dismissMonitor = nil
         localMonitor = nil
         panel = nil
+        if presentedFromDock {
+            presentedFromDock = false
+            releaseDockAnchor?()
+        }
         openID = nil
         panelPresentedByHover = false
         if panelUsesInteractiveSystemSections {
@@ -513,8 +579,12 @@ final class AppStatusMenu: NSObject {
         alert.addButton(withTitle: text.string(.menuBarGroupsDelete))
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         var config = store.appStatusGroups
-        guard config.icons.contains(icon) else { return }
+        guard config.icons.contains(icon), config.canRemove(id, dock: store.showsDockIcon) else { return }
         config.remove(iconID: id)
+        guard config.hasEntry(dock: store.showsDockIcon) else {
+            settings()
+            return
+        }
         store.setAppStatusGroups(config)
     }
 }
@@ -531,7 +601,7 @@ private struct AppStatusPanelHeaderContent: View {
         if let output = runtime.presentations.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(text.string(.appGroupsTitle) + " #\(output.icon.number)").font(.headline)
+                    Text(output.icon.displayName).font(.headline)
                     Spacer()
                     if output.hasActiveUnread {
                         Button(text.string(.appGroupsClear)) { runtime.clear(iconID: id) }
@@ -560,66 +630,101 @@ private struct AppStatusPanelHeaderContent: View {
                         }
                     }
                 }
-                ForEach(output.sections) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(section.slotTitle(text)).font(.headline)
-                        ForEach(section.rows) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .center, spacing: 10) {
-                                    Button {
-                                        if let app = row.app { runtime.openApplication(app) }
-                                    } label: {
-                                        HStack(alignment: .center, spacing: 10) {
-                                            AppStatusMemberGlyph(
-                                                row: row,
-                                                artwork: row.app.flatMap { runtime.artwork[$0.id] },
-                                                size: 26
-                                            )
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(row.name).lineLimit(1).truncationMode(.middle)
-                                                Text(row.description(text)).font(.caption).foregroundStyle(.secondary)
-                                                    .fixedSize(horizontal: false, vertical: true)
-                                            }
-                                            Spacer(minLength: 8)
-                                            if row.app != nil {
-                                                Text(text.string(.appGroupsOpen))
-                                                    .foregroundStyle(Color.accentColor)
-                                                    .fixedSize()
-                                            }
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain).disabled(row.app == nil)
-
-                                    if row.unread?.countsTowardBadge == true {
-                                        Button { runtime.clear(iconID: id, app: row.id) } label: {
-                                            Image(systemName: "checkmark.circle")
-                                        }
-                                        .buttonStyle(.plain)
-                                        .frame(width: 18, height: 18)
-                                        .help(text.string(.appGroupsClear))
-                                    } else {
-                                        Color.clear.frame(width: 18, height: 18)
+                let options = output.icon.resolvedPanel
+                let display = options.display
+                if display == .details {
+                    details(output)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: display == .icons ? 40 : 250))], alignment: .leading) {
+                        ForEach(output.panelRows) { row in
+                            Button {
+                                if let app = row.app { runtime.openApplication(app) }
+                            } label: {
+                                HStack {
+                                    AppStatusMemberGlyph(row: row, artwork: runtime.artwork[row.id], size: 28)
+                                    if display == .list {
+                                        Text(row.name).lineLimit(1)
+                                        Spacer()
                                     }
+                                }.contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).disabled(row.app == nil)
+                            .accessibilityLabel(row.name).help(row.name)
+                        }
+                    }
+                }
+                if options.sections.isEmpty {
+                    ForEach(options.visibleModules) { item in
+                        if item.kind == "title" { Text(item.title).font(.headline) }
+                        if item.kind == "divider" { Divider() }
+                    }
+                }
+            }
+            .fontWeight(output.icon.panelOptions?.bold == true ? .bold : nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func details(_ output: AppStatusPresentation) -> some View {
+        ForEach(output.panelSections) { section in
+            VStack(alignment: .leading, spacing: 8) {
+                Text(section.slotTitle(text)).font(.headline)
+                ForEach(section.rows) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .center, spacing: 10) {
+                            Button {
+                                if let app = row.app { runtime.openApplication(app) }
+                            } label: {
+                                HStack(alignment: .center, spacing: 10) {
+                                    AppStatusMemberGlyph(
+                                        row: row,
+                                        artwork: row.app.flatMap { runtime.artwork[$0.id] },
+                                        size: 26
+                                    )
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(row.name).lineLimit(1).truncationMode(.middle)
+                                        Text(row.description(text)).font(.caption).foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8)
+                                    if row.app != nil {
+                                        Text(text.string(.appGroupsOpen))
+                                            .foregroundStyle(Color.accentColor)
+                                            .fixedSize()
+                                    }
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(row.app == nil)
+
+                            if row.unread?.countsTowardBadge == true {
+                                Button { runtime.clear(iconID: id, app: row.id) } label: {
+                                    Image(systemName: "checkmark.circle")
                                 }
-                                ForEach(row.results) { result in
-                                    Button(result.observation.condition.title(text) + " ✓") { runtime.acknowledge(result.id) }
-                                }
+                                .buttonStyle(.plain)
+                                .frame(width: 18, height: 18)
+                                .help(text.string(.appGroupsClear))
+                            } else {
+                                Color.clear.frame(width: 18, height: 18)
                             }
                         }
-                    }
-                }
-                if let unread = output.separateUnreadSummary(text) {
-                    Text(unread).font(.headline)
-                }
-                if let bottom = output.bottomSummary(text) {
-                    Text(bottom).font(.headline)
-                    if output.icon.showsActivity, let sources = output.activity.verifiedSources {
-                        ForEach(sources) { source in
-                            Text(source.displayName + " · " + source.accessKinds.map { text.string($0.titleKey) }.sorted().joined(separator: ", "))
-                                .font(.caption)
+                        ForEach(row.results) { result in
+                            Button(result.observation.condition.title(text) + " ✓") { runtime.acknowledge(result.id) }
                         }
                     }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        if let unread = output.separateUnreadSummary(text) {
+            Text(unread).font(.headline)
+        }
+        if let bottom = output.bottomSummary(text) {
+            Text(bottom).font(.headline)
+            if output.icon.showsActivity, let sources = output.activity.verifiedSources {
+                ForEach(sources) { source in
+                    Text(source.displayName + " · " + source.accessKinds.map { text.string($0.titleKey) }.sorted().joined(separator: ", "))
+                        .font(.caption)
+                }
+            }
         }
     }
 }
@@ -629,7 +734,7 @@ private struct AppStatusPanel: View {
     let id: UUID
     @ObservedObject var runtime: AppStatusRuntime
     @ObservedObject var text: Localization
-    let statusStore: SystemStatusStore?
+    let width: CGFloat
     let settings: () -> Void
     let quit: () -> Void
     let dismissPanel: () -> Void
@@ -651,7 +756,7 @@ private struct AppStatusPanel: View {
                     dismissPanel: dismissPanel
                 )
                 .environmentObject(text)
-            }.padding(16).frame(width: 330)
+            }.padding(16).frame(width: width)
         }
     }
 }

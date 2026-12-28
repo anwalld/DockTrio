@@ -40,6 +40,11 @@ struct AggregateIconSceneState: Equatable, Hashable, Sendable {
     static let validPointCountRange: ClosedRange<Int> = 0...6
     static let footerDotLimit: Int = 99
 
+    var style: AggregationStyle = .ring
+    var showsTrack = true
+    var showsCenter = true
+    var valueText = ""
+    var centerPercent: Int?
     let pointCount: Int
     let points: [AggregateOuterPointVisual]
     let center: AggregateCenterVisual

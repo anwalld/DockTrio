@@ -3,7 +3,7 @@ import Testing
 @testable import StatusTrioCore
 
 struct AppStatusConfigurationTests {
-    @Test func flatGroupsAndConfirmedMigration() throws {
+    @Test func flatGroupsAndIndependentBindings() throws {
         var config = AppStatusConfiguration()
         let userColor = IconRGBA.white
         let first = AppStatusMember(id: "chat.one", team: "TEAM", position: 2, signals: [.messages],
@@ -16,26 +16,51 @@ struct AppStatusConfigurationTests {
         config.bind(.init(id: "other", team: nil, position: nil), to: nil)
         #expect(config.icons[1].pointCount == 0)
         let destination = config.icons[1].id
-        let before = config
         let candidate = AppStatusMember(id: first.id, team: first.team, position: 0)
-        config.bind(candidate, to: destination)
-        #expect(config == before)
-        config.bind(candidate, to: destination, confirmed: true)
-        #expect(config.owner(of: first.id)?.id == destination)
-        #expect(config.icons[1].members.last?.colors["active"] == userColor)
-        #expect(config.icons[1].members.last?.signals == [.messages])
-        config.remove(app: "chat.two", confirmed: false)
-        #expect(config.icons.count == 2)
-        config.remove(app: "chat.two", confirmed: true)
+        let bound = config.bind(candidate, to: destination)
+        #expect(bound)
+        #expect(config.icons[0].members.first == first)
+        #expect(config.icons[1].members.last == candidate)
+        let wrongTeam = !config.bind(.init(id: first.id, team: "OTHER", position: 0), to: nil)
+        #expect(wrongTeam)
+        let added = config.addPanelApp(first, to: group.id)
+        #expect(added)
+        #expect(config.icons[0].panelMembers == [first])
+        config.removePanelApp(first.id, from: group.id)
+        #expect(config.icons[0].members.first == first)
+        #expect(config.icons[1].members.last == candidate)
+        config.remove(app: "chat.two", from: group.id, confirmed: false)
+        #expect(config.icons[0].members.count == 2)
+        config.remove(app: "chat.two", from: group.id, confirmed: true)
+        config.remove(app: first.id, from: group.id, confirmed: true)
+        #expect(config.icons[0].members.isEmpty)
+        #expect(config.icons[1].members.last == candidate)
         config.bind(.init(id: "next", team: nil, position: 0), to: nil)
-        #expect(config.icons.map(\.number) == [2, 3])
+        #expect(config.icons.map(\.number) == [1, 2, 3])
         #expect(AppStatusConfiguration.decode(try JSONEncoder().encode(config)) == config)
         var invalid = config
-        invalid.icons[0].members = []
+        invalid.icons[1].members.append(candidate)
         #expect(!invalid.isValid)
         invalid = config
-        invalid.icons[0].members.append(first)
+        invalid.icons[0].panelAppIDs = [first.id]
         #expect(!invalid.isValid)
+    }
+
+    @Test func legacyPanelFreezesBeforeDesignEdit() throws {
+        let id = UUID()
+        let app = AppStatusMember(id: "chat", team: nil, position: 0)
+        var config = AppStatusConfiguration(icons: [.init(id: id, number: 1, pointCount: 2, members: [app])], nextNumber: 2)
+        #expect(config.icons[0].panelMembers == [app])
+        config.bind(.init(id: "mail", team: nil, position: 1), to: id)
+        #expect(config.icons[0].panelMembers == [app])
+        config.remove(app: app.id, from: id, confirmed: true)
+        #expect(config.icons[0].panelMembers.map(\.id) == ["chat"])
+        #expect(config.icons[0].members.first?.position == nil)
+        config.removePanelApp(app.id, from: id)
+        #expect(config.icons[0].members.map(\.id) == ["mail"])
+        let restored = try #require(AppStatusConfiguration.decode(try JSONEncoder().encode(config)))
+        #expect(restored.icons[0].panelAppIDs == [])
+        #expect(restored.icons[0].panelMembers.isEmpty)
     }
 
     @Test func movingIntoSharedSlotUsesSupportedSignalsAndPreservesColors() throws {

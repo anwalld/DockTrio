@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "Интервал фонового обновления заряда";
 "settings.appleBackgroundRefresh.intervalValue" = "%d мин.";
 
-"settings.shortcut.title" = "Открыть панель состояния";
-"settings.shortcut.description" = "Используйте глобальное сочетание клавиш, чтобы открывать эту панель из любого приложения. Некоторые сочетания могут перехватываться методом ввода или другим приложением.";
+"settings.shortcut.title" = "Открыть обзор групп приложений";
+"settings.shortcut.description" = "Вернитесь к обзору из любого приложения. Некоторые сочетания клавиш могут перехватываться методом ввода или другим приложением.";
 "settings.shortcut.record" = "Записать";
 "settings.shortcut.change" = "Изменить сочетание";
 "settings.shortcut.notSet" = "Не задано";

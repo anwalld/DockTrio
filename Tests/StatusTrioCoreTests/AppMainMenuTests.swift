@@ -24,7 +24,7 @@ final class AppMainMenuTests: XCTestCase {
                 "隐藏 \(AppMetadata.name)",
                 "隐藏其他",
                 "显示全部",
-                "退出 Status Trio"
+                "退出 DockTrio"
             ]
         )
         XCTAssertEqual(appMenu.items.filter(\.isSeparatorItem).count, 3)
@@ -59,14 +59,14 @@ final class AppMainMenuTests: XCTestCase {
         XCTAssertEqual(byTitle["Hide \(AppMetadata.name)"]?.action, #selector(NSApplication.hide(_:)))
         XCTAssertEqual(byTitle["Hide Others"]?.action, #selector(NSApplication.hideOtherApplications(_:)))
         XCTAssertEqual(byTitle["Show All"]?.action, #selector(NSApplication.unhideAllApplications(_:)))
-        XCTAssertEqual(byTitle["Quit Status Trio"]?.action, #selector(NSApplication.terminate(_:)))
+        XCTAssertEqual(byTitle["Quit DockTrio"]?.action, #selector(NSApplication.terminate(_:)))
 
         XCTAssertEqual(byTitle["Settings…"]?.keyEquivalent, ",")
         XCTAssertEqual(byTitle["Settings…"]?.keyEquivalentModifierMask, .command)
         XCTAssertEqual(byTitle["Hide \(AppMetadata.name)"]?.keyEquivalent, "h")
         XCTAssertEqual(byTitle["Hide Others"]?.keyEquivalent, "h")
         XCTAssertEqual(byTitle["Hide Others"]?.keyEquivalentModifierMask, [.command, .option])
-        XCTAssertEqual(byTitle["Quit Status Trio"]?.keyEquivalent, "q")
+        XCTAssertEqual(byTitle["Quit DockTrio"]?.keyEquivalent, "q")
 
         let windowMenu = try XCTUnwrap(menu.items.last?.submenu)
         let closeItem = try XCTUnwrap(windowMenu.items.first { !$0.isSeparatorItem })

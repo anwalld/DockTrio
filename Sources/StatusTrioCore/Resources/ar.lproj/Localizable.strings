@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "فترة تحديث شحن البطارية في الخلفية";
 "settings.appleBackgroundRefresh.intervalValue" = "%d دقيقة";
 
-"settings.shortcut.title" = "فتح لوحة الحالة";
-"settings.shortcut.description" = "استخدم اختصارًا عامًا لفتح لوحة الحالة نفسها من أي تطبيق. قد تلتقط بعض الاختصارات طريقة الإدخال أو تطبيق آخر.";
+"settings.shortcut.title" = "فتح نظرة عامة على مجموعات التطبيقات";
+"settings.shortcut.description" = "عُد إلى النظرة العامة من أي تطبيق. قد يعترض طريقة الإدخال أو تطبيق آخر بعض الاختصارات.";
 "settings.shortcut.record" = "تسجيل";
 "settings.shortcut.change" = "تغيير الاختصار";
 "settings.shortcut.notSet" = "غير محدد";

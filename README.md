@@ -10,7 +10,7 @@ macOS 菜单栏与 Dock 应用状态聚合工具，基于 Apache-2.0 授权的 [
 
 ## 应用聚合
 
-在「设置 → 外观 → 应用聚合」添加应用。支持从菜单栏模板生成状态图案、单独配色和按需读取 Dock 角标。[功能范围与授权说明](docs/verification/app-status-signal-audit.md)
+在「应用聚合」新建图标，分别编辑「图标设计」和「状态面板」。从卡片的更多菜单选择菜单栏或程序坞。快捷键打开聚合首页。支持从菜单栏模板生成状态图案、单独配色和按需读取 Dock 角标。[功能范围与授权说明](docs/verification/app-status-signal-audit.md)
 
 ## 开发
 

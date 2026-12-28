@@ -7,16 +7,17 @@ struct PopoverSectionView: View {
     @EnvironmentObject private var localization: Localization
 
     var body: some View {
-        SettingsPage {
-            // The two controls users come here for: how the panel is drawn and
-            // what it shows. Everything else is secondary and follows below.
-            backgroundStyleGroup
-            openAnimationGroup
-            popupOrderGroup
-            levelSliderGroup
-            scrollDirectionGroup
-            openBehaviorGroup
-        }
+        SettingsPage { groups }
+    }
+
+    @ViewBuilder
+    var groups: some View {
+        backgroundStyleGroup
+        openAnimationGroup
+        popupOrderGroup
+        levelSliderGroup
+        scrollDirectionGroup
+        openBehaviorGroup
     }
 
     private var openAnimationGroup: some View {

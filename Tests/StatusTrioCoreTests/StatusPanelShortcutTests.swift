@@ -11,6 +11,9 @@ final class StatusPanelShortcutTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
+        // The previous binding opened the status panel. Do not silently reassign it.
+        let legacy = try XCTUnwrap(StatusPanelShortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(optionKey)))
+        defaults.set(try JSONEncoder().encode(legacy), forKey: "statusPanelShortcut.v1")
         let first = SettingsStore(defaults: defaults)
         XCTAssertNil(first.statusPanelShortcut)
 

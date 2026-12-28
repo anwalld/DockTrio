@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Testing
 @testable import StatusTrioCore
 
@@ -43,7 +44,7 @@ struct AppStatusIntegrationTests {
         #expect(before.tiffRepresentation != after.tiffRepresentation)
         #expect(StatusIconRenderer.image(scene: next, size: 18, scale: 2) != nil)
         runtime.updateApplications([app("a", team: "OTHER")], running: [first.url])
-        #expect(runtime.dockScene == nil)
+        #expect(runtime.dockScene?.aggregate?.center == .foldOnlyContainerGlyph)
         #expect(runtime.presentations.first?.available == false)
         runtime.updateApplications([first], running: [])
         #expect(runtime.dockScene?.aggregate?.center == .statusDisc(color: AppCondition.stopped.color, symbolName: nil))
@@ -327,7 +328,8 @@ struct AppStatusIntegrationTests {
         runtime.updateApplications([], running: [])
         runtime.updateUnread(.verifiedCount(13), for: original.id)
         runtime.finishTask(id: UUID(), app: original.id, outcome: .error, recovery: .acknowledge)
-        #expect(runtime.dockScene == nil)
+        #expect(runtime.dockScene?.aggregate?.center == .foldOnlyContainerGlyph)
+        #expect(runtime.dockScene?.aggregate?.badge == AggregateSharedBadge.none)
         #expect(runtime.presentations[0].icon == groups.icons[0])
         runtime.updateApplications([app("demo", team: "OTHER")], running: [original.url])
         #expect(!runtime.presentations[0].available)
@@ -502,5 +504,76 @@ private actor ControlledTunnelReader: MihomoTunnelReading {
     func respond() {
         pending?.resume()
         pending = nil
+    }
+}
+
+extension AppStatusIntegrationTests {
+    @Test func sharedAppClearDoesNotLeakAcrossOtherSources() throws {
+        let name = "AppStatus.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let runtime = AppStatusRuntime(defaults: defaults)
+        defer { runtime.stop() }
+        let shared = AppStatusMember(id: "chat", team: "TEAM", position: 0, signals: [.messages])
+        var groups = AppStatusConfiguration()
+        for other in ["qq", "mail"] {
+            groups.bind(shared, to: nil)
+            groups.bind(.init(id: other, team: "TEAM", position: 1, signals: [.messages]), to: groups.icons.last?.id)
+        }
+        groups.icons[1].unreadDotOnly = true
+        runtime.apply(groups)
+        runtime.updateApplications([app("chat"), app("qq"), app("mail")], running: [])
+        runtime.updateUnread(.verifiedCount(8), for: "chat")
+        runtime.updateUnread(.verifiedCount(2), for: "qq")
+        runtime.updateUnread(.verifiedCount(5), for: "mail")
+        func badges() -> [AggregateSharedBadge] { runtime.presentations.compactMap { $0.unreadSummary?.badge } }
+        #expect(badges() == [.count(rawTotal: 10), .count(rawTotal: 13)])
+        #expect(runtime.presentations.last?.scene.aggregate?.badge == .dot)
+        runtime.clear(iconID: groups.icons[0].id, app: shared.id)
+        #expect(badges() == [.count(rawTotal: 2), .count(rawTotal: 5)])
+        runtime.updateUnread(.verifiedCount(9), for: "chat")
+        #expect(badges() == [.count(rawTotal: 11), .count(rawTotal: 14)])
+        runtime.clear()
+        runtime.updateUnread(.verifiedCount(10), for: "chat")
+        #expect(badges() == [.count(rawTotal: 10), .count(rawTotal: 10)])
+        groups.icons[0].members[0].signals = [.running]
+        runtime.apply(groups)
+        runtime.updateUnread(.verifiedCount(11), for: "chat")
+        #expect(badges() == [.none, .count(rawTotal: 11)])
+        groups.icons[1].showsInMenuBar = false
+        runtime.apply(groups)
+        runtime.updateUnread(.verifiedCount(12), for: "chat")
+        #expect(badges() == [.none, .none])
+    }
+
+    @Test func batterySubscriptionIsSharedUntilLastVisibleSurfaceLeaves() throws {
+        let name = "AppStatus.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SettingsStore(defaults: defaults, systemChargeLimit: { nil })
+        let runtime = store.appStatusRuntime
+        defer { runtime.stop() }
+        var starts = 0, stops = 0
+        let source = PassthroughSubject<StatusSnapshot, Never>()
+        let metrics = source.handleEvents(receiveSubscription: { _ in starts += 1 }, receiveCancel: { stops += 1 })
+        runtime.bind(to: store, snapshots: metrics.eraseToAnyPublisher())
+        var groups = AppStatusConfiguration()
+        for _ in 1...3 { groups.createIcon(bottom: .battery) }
+        groups.dockID = groups.icons.last?.id
+        store.showsDockIcon = true
+        store.setAppStatusGroups(groups)
+        #expect(starts == 1)
+        for i in groups.icons.indices {
+            groups.icons[i].showsInMenuBar = false
+            store.setAppStatusGroups(groups)
+            #expect(starts == 1 && stops == 0)
+        }
+        store.showsDockIcon = false
+        #expect(stops == 1)
+        groups.icons[0].showsInMenuBar = true
+        store.setAppStatusGroups(groups)
+        #expect(starts == 2)
+        runtime.stop()
+        #expect(stops == 2)
     }
 }

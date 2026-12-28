@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "背景更新電量的時間間隔";
 "settings.appleBackgroundRefresh.intervalValue" = "%d 分鐘";
 
-"settings.shortcut.title" = "開啟狀態面板";
-"settings.shortcut.description" = "使用全域快速鍵，從任何應用程式開啟同一個狀態面板。部分快速鍵可能被輸入法或其他 App 佔用。";
+"settings.shortcut.title" = "開啟應用聚合首頁";
+"settings.shortcut.description" = "使用全域快速鍵從任何 App 返回應用聚合首頁。部分快速鍵可能已由輸入法或其他 App 使用。";
 "settings.shortcut.record" = "錄製";
 "settings.shortcut.change" = "更改快速鍵";
 "settings.shortcut.notSet" = "未設定";

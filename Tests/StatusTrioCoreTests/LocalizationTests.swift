@@ -217,7 +217,7 @@ final class LocalizationTests: XCTestCase {
     }
 
     func testNaturalScrollingDescriptionMentionsThirdPartyScrollApps() throws {
-        let requiredMentions = ["MOS", "Scroll Reverser", "LinearMouse", "Status Trio"]
+        let requiredMentions = ["MOS", "Scroll Reverser", "LinearMouse", "DockTrio"]
         let requiredGuidance: [AppLanguage: (scope: String, remedy: String)] = [
             .english: ("after turning this on", "exception/ignore list"),
             .simplifiedChinese: ("如果开启后", "例外/忽略列表"),

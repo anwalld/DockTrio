@@ -8,6 +8,7 @@ struct SettingsTransferView: View {
     @ObservedObject var session: SettingsTransferSession
     @State private var isImporting = false
     @State private var isExporting = false
+    @State private var exportName = "Status-Trio-Settings.json"
     @State private var exportFile: TransferJSONFile?
     @State private var message: LocalizationKey?
     @State private var failure: String?
@@ -33,6 +34,15 @@ struct SettingsTransferView: View {
                     Label(localization.string(.settingsTransferExport), systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.bordered)
+
+                if !session.exportableIcons.isEmpty {
+                    Menu(aggregationText(localization, "导出单个图标", "Export one icon")) {
+                        ForEach(session.exportableIcons) { icon in
+                            Button(icon.displayName) { beginExport(iconID: icon.id) }
+                        }
+                    }
+                    .fixedSize()
+                }
 
                 Button {
                     isImporting = true
@@ -75,7 +85,7 @@ struct SettingsTransferView: View {
             isPresented: $isExporting,
             document: exportFile,
             contentType: .json,
-            defaultFilename: "Status-Trio-Settings.json"
+            defaultFilename: exportName
         ) { result in
             switch result {
             case .success:
@@ -141,6 +151,13 @@ struct SettingsTransferView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(localization.string(.settingsTransferPreviewTitle), systemImage: "doc.text.magnifyingglass")
                 .font(.system(size: 13, weight: .semibold))
+            if let icon = preview.singleIcon {
+                Label(aggregationText(localization, "新增隐藏副本", "Add hidden copy") + " · " + icon.displayName,
+                      systemImage: "eye.slash")
+                Text(icon.members.map { $0.id }.joined(separator: ", "))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
             if let groups = preview.incomingGroups {
                 Toggle(localization.string(.appGroupsReplace), isOn: Binding(
                     get: { preview.replacesGroups }, set: { session.selectGroupReplacement($0) }))
@@ -241,9 +258,11 @@ struct SettingsTransferView: View {
         }
     }
 
-    private func beginExport() {
+    private func beginExport(iconID: UUID? = nil) {
         do {
-            exportFile = TransferJSONFile(data: try session.exportData())
+            let data = try iconID.map { try session.exportIconData($0) } ?? session.exportData()
+            exportName = iconID == nil ? "Status-Trio-Settings.json" : "DockTrio-Icon.json"
+            exportFile = TransferJSONFile(data: data)
             isExporting = true
         } catch {
             report(error)

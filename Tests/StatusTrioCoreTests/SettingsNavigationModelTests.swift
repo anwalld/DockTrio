@@ -14,6 +14,23 @@ final class SettingsNavigationModelTests: XCTestCase {
         )
     }
 
+    func testHomeRequestReplacesEditorEvenWhenAlreadyInAggregation() {
+        let navigation = SettingsNavigationModel()
+        let reveal = SettingsSearchReveal()
+        let initial = SettingsView.aggregationIdentity(for: reveal.current)
+        reveal.post("appGroups.icon.\(UUID().uuidString)")
+        XCTAssertNil(SettingsView.aggregationIdentity(for: reveal.current))
+        reveal.clear()
+        navigation.apply(section: .appGroups)
+        let home = SettingsView.aggregationIdentity(for: reveal.current)
+        XCTAssertNotNil(home)
+        XCTAssertNotEqual(initial, home)
+        reveal.clear()
+        navigation.apply(section: .appGroups)
+        XCTAssertNotEqual(home, SettingsView.aggregationIdentity(for: reveal.current))
+        XCTAssertEqual(navigation.selectedSection, .appGroups)
+    }
+
     // MARK: - Folder model
 
     func testEveryPageBelongsToExactlyOneFolder() {

@@ -346,7 +346,7 @@ final class IconGuideRedesignTests: XCTestCase {
         )
         XCTAssertEqual(
             localization.string(.guideMenuBarHelpPrompt),
-            "Find Status Trio at the top-right of the screen."
+            "Find DockTrio at the top-right of the screen."
         )
         XCTAssertFalse(didClose)
     }

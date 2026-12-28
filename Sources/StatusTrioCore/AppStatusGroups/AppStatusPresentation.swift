@@ -83,7 +83,7 @@ struct AppStatusPresentation: Equatable, Identifiable, Sendable {
     var bottomPercent: Int? = nil
     var unreadSummary: AggregateUnreadSummary? = nil
     var id: UUID { icon.id }
-    var available: Bool { rows.contains { $0.app != nil } }
+    var available: Bool { rows.isEmpty || !icon.metricDemand.isEmpty || rows.contains { $0.app != nil } }
 
     struct Section: Identifiable {
         let id: Int?
@@ -91,7 +91,15 @@ struct AppStatusPresentation: Equatable, Identifiable, Sendable {
         var incomplete: Bool { rows.contains { $0.incomplete } }
     }
 
-    var sections: [Section] {
+    var panelRows: [AppStatusRow] {
+        guard let ids = icon.panelAppIDs else { return rows }
+        return ids.compactMap { id in rows.first { $0.id == id } }
+    }
+
+    var sections: [Section] { sections(for: rows) }
+    var panelSections: [Section] { sections(for: panelRows) }
+
+    private func sections(for rows: [AppStatusRow]) -> [Section] {
         let grouped = Dictionary(grouping: rows) { $0.member.position }
         return ((0...icon.pointCount).map(Optional.some) + [nil]).compactMap { slot in
             grouped[slot].map { Section(id: slot, rows: $0) }
@@ -118,30 +126,47 @@ enum AppStatusArtwork: Sendable {
 extension IconPresentationMapper {
     static func aggregate(icon: AppStatusIcon, rows: [AppStatusRow], badge: AggregateSharedBadge,
                           activity: SystemProtectionActivitySnapshot, bottomPercent: Int? = nil,
+                          readings: [AggregationMetric: AggregationMetric.Reading] = [:],
                           artwork: (DiscoveredApp) -> AppStatusArtwork? = { _ in nil }) -> IconSceneState {
         var images: [Int: CGImage] = [:]
         var templateSlots = Set<Int>()
-        func winner(_ position: Int) -> AppStatusRow? {
-            let selected = rows.filter { $0.member.position == position && $0.app != nil }.reduce(nil as AppStatusRow?) { best, row in
+        var centerValue: Int?
+        func winner(_ position: Int) -> (AppCondition, IconRGBA)? {
+            let selected = rows.filter { $0.member.occupies(position) && $0.app != nil }.reduce(nil as AppStatusRow?) { best, row in
                 guard let best else { return row }
-                return row.dominant.outranks(best.dominant) ? row : best
+                return icon.outranks(row.dominant, best.dominant) ? row : best
+            }
+            var leading = selected?.dominant
+            var metric: AggregationMetric.Reading?
+            for kind in AggregationMetric.allCases where icon.metrics[position]?.contains(kind) == true {
+                let reading = readings[kind] ?? .init(state: .unknown)
+                let candidate = AppObservation(condition: reading.state, sequence: 0)
+                if leading.map({ icon.outranks(candidate, $0) }) ?? true {
+                    metric = reading
+                    leading = candidate
+                }
+            }
+            if let metric {
+                if position == 0 { centerValue = metric.percent }
+                return (metric.state, metric.state.color)
             }
             if let app = selected?.app, let source = artwork(app) {
                 images[position] = source.image
                 if source.isTemplate { templateSlots.insert(position) }
             }
-            return selected
+            guard let selected else { return nil }
+            let state = selected.dominant.condition
+            return (state, selected.member.color(for: state))
         }
         let center: AggregateCenterVisual
-        if let row = winner(0) {
-            let state = row.dominant.condition
-            center = state == .unknown ? .unknownQuestionMark : .statusDisc(color: row.member.color(for: state), symbolName: nil)
+        if let (state, color) = winner(0) {
+            center = state == .unknown ? .unknownQuestionMark : .statusDisc(color: color, symbolName: nil)
         } else {
             center = .foldOnlyContainerGlyph
         }
         let points: [AggregateOuterPointVisual] = (0..<icon.pointCount).map { index in
-            guard let row = winner(index + 1), row.dominant.condition != .unknown else { return .unknownHollow }
-            return .filled(color: row.member.color(for: row.dominant.condition))
+            guard let (state, color) = winner(index + 1), state != .unknown else { return .unknownHollow }
+            return .filled(color: color)
         }
         var activityKinds: [Set<SystemProtectionAccessKind>] = []
         let bottom: AggregateBottomActivityVisual
@@ -172,13 +197,31 @@ extension IconPresentationMapper {
         }
         let visibleBadge: AggregateSharedBadge
         if !icon.showsUnreadBadge { visibleBadge = .none }
+        else if icon.unreadDotOnly && badge != .none { visibleBadge = .dot }
         else if case .count(let total) = badge { visibleBadge = .count(rawTotal: min(100, total)) }
         else { visibleBadge = badge }
-        return IconSceneState(aggregate: .init(pointCount: icon.pointCount, points: points, center: center,
+        var composite = AggregateIconSceneState(pointCount: icon.pointCount, points: points, center: center,
                                               bottomActivity: bottom, badge: visibleBadge,
                                               slotScales: icon.slotScales, artwork: images, templateSlots: templateSlots,
                                               centerSizePercentage: icon.centerSizePercentage,
                                               footerStrokePercentage: icon.footerStrokePercentage,
-                                              activityKinds: activityKinds))
+                                              activityKinds: activityKinds)
+        composite.centerPercent = centerValue
+        composite.style = icon.style
+        composite.showsTrack = icon.showsTrack
+        composite.showsCenter = icon.showsCenter
+        if icon.style == .text || icon.style == .iconAndText {
+            switch icon.bottomSource {
+            case .battery, .volume: composite.valueText = bottomPercent.map { "\($0)%" } ?? "—"
+            case .unreadDots, .unreadLength:
+                switch badge {
+                case .count(let count): composite.valueText = count > 99 ? "99+" : String(count)
+                case .dot: composite.valueText = "•"
+                case .none: composite.valueText = "0"
+                }
+            case .activity, .none: composite.valueText = centerValue.map { "\($0)%" } ?? String(icon.displayName.prefix(5))
+            }
+        }
+        return IconSceneState(aggregate: composite)
     }
 }

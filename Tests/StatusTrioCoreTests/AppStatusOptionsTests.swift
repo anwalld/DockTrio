@@ -162,7 +162,8 @@ struct AppStatusOptionsTests {
         #expect(runtime.presentations.first?.bottomPercent == 31)
         #expect(runtime.dockScene?.aggregate?.bottomActivity == .metric(percent: 31))
         runtime.updateApplications([], running: [])
-        #expect(runtime.presentations.first?.bottomPercent == nil)
+        #expect(runtime.presentations.first?.bottomPercent == 31)
+        #expect(runtime.dockScene?.aggregate?.center == .foldOnlyContainerGlyph)
         runtime.updateApplications([app], running: [])
         config.icons[0].bottomSource = .none
         store.setAppStatusGroups(config)

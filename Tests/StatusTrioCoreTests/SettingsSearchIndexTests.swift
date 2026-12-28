@@ -25,6 +25,38 @@ final class SettingsSearchIndexTests: XCTestCase {
         )
     }
 
+    func testSearchFindsHomeShortcutTransferAndDefaultSize() throws {
+        let zh = try makeLocalization(["zh-Hans"])
+        for (query, anchor) in [("首页快捷键", "general.group.quickActions"),
+                                ("配置管理", "general.group.transfer"),
+                                ("默认大小", "general.group.appearance")] {
+            XCTAssertTrue(results(query, zh).contains { $0.entry?.reveal == anchor }, query)
+        }
+        XCTAssertEqual(zh.string(.settingsShortcutTitle), "打开应用聚合首页")
+    }
+
+    func testLiveIconSearchUsesNamesModulesAndBundleIDs() throws {
+        let zh = try makeLocalization(["zh-Hans"])
+        var icon = AppStatusIcon(id: UUID(), number: 4, pointCount: 3,
+                                 members: [AppStatusMember(id: "com.example.chat", team: nil, position: 0)])
+        icon.name = "Commute"
+        icon.panelSections = [PopupSection.bluetooth.rawValue]
+        let other = AppStatusIcon(id: UUID(), number: 7, pointCount: 3, members: [])
+        for query in ["蓝牙", "commute", "CHAT", "#4"] {
+            let hits = SettingsSearchIndex.matchingIcons([other, icon], query: query) { zh.string($0) }
+            XCTAssertEqual(hits.map(\.id), [icon.id], query)
+        }
+        icon.updatePanel {
+            $0.modules[0].title = "Headphones"
+            $0.modules[0].hidden = true
+        }
+        let module = SettingsSearchIndex.matchingModule(icon, query: "headphones") { zh.string($0) }
+        XCTAssertEqual(module, icon.resolvedPanel.modules.first?.id)
+        XCTAssertTrue(icon.resolvedPanel.modules[0].hidden)
+        icon.name = "Work"
+        XCTAssertTrue(SettingsSearchIndex.matchingIcons([icon], query: "Commute") { zh.string($0) }.isEmpty)
+    }
+
     // MARK: - Empty query
 
     func testEmptyOrWhitespaceQueryReturnsNoResults() throws {

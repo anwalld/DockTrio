@@ -81,6 +81,12 @@ enum SettingsPreferenceCatalog {
 
     static func apply(_ values: [String: SettingsTransferValue], to store: SettingsStore) {
         let prepared = prepare(values).values
+        // When moving from Dock-only to menu-only, establish the new entry before closing the Dock.
+        if case .bool(false) = prepared["showsDockIcon"], store.showsDockIcon,
+           let encoded = values[AppStatusConfiguration.key], let groups = decodeAppGroups(encoded),
+           groups.hasEntry(dock: false) {
+            store.setAppStatusGroups(groups)
+        }
         for preference in preferences {
             guard let value = prepared[preference.key] else { continue }
             if preference.key == AppStatusConfiguration.key,

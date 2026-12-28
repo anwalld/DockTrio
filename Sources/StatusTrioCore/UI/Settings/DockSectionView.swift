@@ -29,8 +29,9 @@ struct DockSectionView: View {
                 symbol: "dock.rectangle",
                 tint: .indigo,
                 title: localization.string(.settingsAppIconShowInDock),
-                isOn: visibilityBinding(\.showsDockIcon)
+                isOn: $store.showsDockIcon
             )
+            .disabled(store.showsDockIcon && !store.appStatusGroups.hasEntry(dock: false))
             .settingsRowAnchor("dock.showInDock")
 
             if !store.appIconVisibility.showsDockIcon {

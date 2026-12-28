@@ -85,7 +85,7 @@ This document is the authoritative inventory of every persisted / user-visible s
 | `showsPanelOnHover` | `Bool` | `init` | `showsPanelOnHover` | SettingsStore.swift:2002 | `publicPreference` | ✅ |
 | `statusPanelBoldTextEnabled` | `Bool` | `init` | `statusPanelBoldTextEnabled.v2` | SettingsStore.swift:2011 | `publicPreference` | ✅ |
 | `statusPanelMediumTextEnabled` | `Bool` | `init` | `statusPanelMediumTextEnabled.v2` | SettingsStore.swift:2020 | `publicPreference` | ✅ |
-| `statusPanelShortcut` | `StatusPanelShortcut?` | `init` | `statusPanelShortcut.v1` | SettingsStore.swift:408 | `restricted` | ✅ |
+| `statusPanelShortcut` | `StatusPanelShortcut?` | `init` | `aggregationHomeShortcut.v1` | SettingsStore.swift:408 | `restricted` | ✅ |
 
 ## Icon / 图标
 
@@ -505,6 +505,10 @@ their range instead of snapping to an old option list.
 publication: panel, menu bar and Dock redraw at most once per interval, while
 `HardwareMetricsService` keeps every sample for history and freshness.
 
+### DockTrio 0.1.1
+
+应用聚合卡片的更多菜单管理显示位置，至少保留一个可用入口。应用设置中的快捷键只打开聚合首页。原有 `icon.appStatusGroups` 映射新增图标名称、隐藏状态、独立面板应用、模块布局、外观及红点模式。按应用共享确认状态，本机确认记录不参与传输。以下为迁移前的历史说明。
+
 ### 程序坞（2026-12-09）
 - 新页面：「外观 → 显示位置与程序坞」（原「程序坞」；侧栏入口和搜索入口已同步改名，
   因为该页同时负责三个显示开关和程序坞图标背景）。
@@ -528,3 +532,7 @@ publication: panel, menu bar and Dock redraw at most once per interval, while
 - 第一版只编辑主图标；实例颜色仍在实例编辑器里改。
 - 附带把监控页的指标颜色分组抽为共享视图 `HardwareMonitorColorGroup`，监控页与
   颜色页共用，避免两份实现。
+
+## 0.1.1 聚合来源
+
+图标可混合应用和已有快照中的电量、充电、网络、音量及亮度，保存四种样式、重复位置及状态优先级。独立角标来源无需占用位置。读取 Dock 角标仍需逐项开启和辅助功能权限。清除提醒按应用同步，仅影响本机显示。单图导入默认隐藏，不接管第三方菜单栏。

@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "백그라운드 배터리 잔량 업데이트 간격";
 "settings.appleBackgroundRefresh.intervalValue" = "%d분";
 
-"settings.shortcut.title" = "상태 패널 열기";
-"settings.shortcut.description" = "어떤 앱에서든 같은 상태 패널을 여는 전역 단축키를 사용합니다. 일부 단축키는 입력기나 다른 앱에서 가로챌 수 있습니다.";
+"settings.shortcut.title" = "앱 그룹 개요 열기";
+"settings.shortcut.description" = "어떤 앱에서든 개요로 돌아갑니다. 일부 단축키는 입력기나 다른 앱에서 사용 중일 수 있습니다.";
 "settings.shortcut.record" = "기록";
 "settings.shortcut.change" = "단축키 변경";
 "settings.shortcut.notSet" = "설정 안 됨";

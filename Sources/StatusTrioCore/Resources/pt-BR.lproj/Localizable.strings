@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "Intervalo de atualização da bateria em segundo plano";
 "settings.appleBackgroundRefresh.intervalValue" = "%d minuto(s)";
 
-"settings.shortcut.title" = "Abrir painel de status";
-"settings.shortcut.description" = "Use um atalho global para abrir o mesmo painel de status em qualquer app. Alguns atalhos podem ser interceptados pelo método de entrada ou por outro app.";
+"settings.shortcut.title" = "Abrir a visão geral dos grupos de apps";
+"settings.shortcut.description" = "Volte à visão geral a partir de qualquer app. Alguns atalhos podem ser interceptados por um método de entrada ou outro app.";
 "settings.shortcut.record" = "Gravar";
 "settings.shortcut.change" = "Alterar atalho";
 "settings.shortcut.notSet" = "Não definido";

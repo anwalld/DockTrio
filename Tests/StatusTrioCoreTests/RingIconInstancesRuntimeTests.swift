@@ -211,6 +211,34 @@ final class RingIconInstancesRuntimeTests: XCTestCase {
     }
 
 
+    func testFirstLaunchDoesNotSeedLegacyTextOrRingPresets() {
+        makeRuntime()
+        bar = RingRuntimeFakeBar(appearance: NSAppearance(named: .aqua))
+        runtime.start(statusBar: bar)
+
+        XCTAssertTrue(settings.menuBarInstances.instances.isEmpty)
+        XCTAssertNil(store.hardwareMetrics.demands[.menuBarCenter])
+    }
+
+    func testDefaultStartupPreservesSavedTextAndHardwareRingWithoutReseeding() {
+        var ring = IconInstancePreset.cpu.makeBuiltIn(localization: localization)
+        ring.isEnabled = true
+        let saved = MenuBarInstancesConfiguration(instances: [textInstance(), ring])
+        settings.menuBarInstances = saved
+        settings = SettingsStore(defaults: defaults, systemChargeLimit: { nil })
+        configureStatusBarController()
+        makeRuntime()
+        bar = RingRuntimeFakeBar(appearance: NSAppearance(named: .aqua))
+        runtime.start(statusBar: bar)
+
+        XCTAssertEqual(settings.menuBarInstances, saved)
+        XCTAssertEqual(bar.made.filter { $0.isVisible }.count, 2)
+        XCTAssertEqual(
+            store.hardwareMetrics.demands[.menuBarCenter],
+            [.cpuUsage, .cpuTemperature, .cpuFrequency]
+        )
+    }
+
     /// Each ring instance owns its middle icon; the second instance must not
     /// inherit the first one's (or the main icon's) centre source.
     func testEachRingInstanceResolvesItsOwnCentreSource() throws {

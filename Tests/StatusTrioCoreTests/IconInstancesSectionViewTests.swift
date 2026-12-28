@@ -394,11 +394,11 @@ final class IconInstancesSectionViewTests: XCTestCase {
 
     // MARK: - Segments and editor context
 
-    func testMainIconHasFourSegmentsAndAnInstanceHasFive() {
+    func testMainIconEndsWithColorsAndAnInstanceEndsWithInteraction() {
         XCTAssertEqual(
             IconEditorSegment.mainIconSegments,
-            [.appearance, .ring, .middle, .bottom],
-            "the main icon owns the appearance segment"
+            [.appearance, .ring, .middle, .bottom, .colors],
+            "the main icon owns the shared colors segment"
         )
         XCTAssertEqual(
             IconEditorSegment.instanceSegments,
@@ -539,7 +539,7 @@ final class IconInstancesSectionViewTests: XCTestCase {
         let store = makeStore(suite.defaults)
 
         let page = renderPage(store: store, localization: localization, pendingRingID: nil)
-        XCTAssertEqual(page.segmentLabels, ["Appearance", "Arc", "Middle Icon", "Bottom"])
+        XCTAssertEqual(page.segmentLabels, ["Appearance", "Arc", "Middle Icon", "Bottom", "Colors"])
         XCTAssertTrue(page.rowAnchors.contains("appIcon.appearanceGroup"))
         XCTAssertFalse(page.rowAnchors.contains("appIcon.sharedAppearanceHint"))
     }

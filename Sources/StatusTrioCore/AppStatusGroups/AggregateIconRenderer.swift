@@ -205,6 +205,38 @@ enum AggregateIconRenderer {
         let trackColor = fgPrimary.copy(alpha: trackAlpha) ?? fgPrimary
 
         let c = AggregateIconGeometry.center
+        if scene.style == .ring {
+            drawRing(ctx: ctx, scene: scene, appearance: appearance, fgPrimary: fgPrimary, trackColor: trackColor)
+        }
+        if scene.style != .text && (scene.style != .ring || scene.showsCenter) {
+            ctx.saveGState()
+            if scene.style != .ring {
+                let factor: CGFloat = scene.style == .icon ? 2.2 : 1.4
+                ctx.translateBy(x: c.x, y: scene.style == .icon ? c.y : 36)
+                ctx.scaleBy(x: factor, y: factor)
+                ctx.translateBy(x: -c.x, y: -c.y)
+            }
+            drawPrimary(ctx: ctx, scene: scene, appearance: appearance, fgPrimary: fgPrimary)
+            ctx.restoreGState()
+        }
+        if scene.style == .text || scene.style == .iconAndText {
+            let maximum: CGFloat = scene.style == .text ? 59 : 38
+            drawCenteredText(ctx: ctx, string: scene.valueText,
+                             center: CGPoint(x: c.x, y: scene.style == .text ? c.y : 93),
+                             fontSize: min(maximum, 110 / CGFloat(max(1, scene.valueText.count)) * 1.25),
+                             weight: .semibold, color: fgPrimary)
+        }
+        if scene.style == .ring {
+            drawBottomActivity(ctx: ctx, scene: scene, fgPrimary: fgPrimary, trackColor: trackColor, appearance: appearance)
+        }
+        if includesBadge {
+            drawBadge(ctx: ctx, badge: scene.badge, appearance: appearance, overrideRect: dockBadgeRectOverride)
+        }
+    }
+
+    private static func drawRing(ctx: CGContext, scene: AggregateIconSceneState,
+                                 appearance: AggregateIconAppearanceContext, fgPrimary: CGColor, trackColor: CGColor) {
+        let c = AggregateIconGeometry.center
         let centers = AggregateIconGeometry.pointCenters(pointCount: scene.pointCount, bottomActivity: scene.bottomActivity)
         let guide = scene.pointCount == 0
         let radius = guide ? AggregateIconGeometry.guideRingRadius : AggregateIconGeometry.pointOrbitRadius
@@ -219,7 +251,7 @@ enum AggregateIconRenderer {
             ctx.addRect(CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
             ctx.clip(using: .evenOdd)
         }
-        ctx.setStrokeColor(guide ? trackColor : subtleTrack)
+        ctx.setStrokeColor(scene.showsTrack ? (guide ? trackColor : subtleTrack) : CGColor(gray: 0, alpha: 0))
         ctx.setLineWidth(guide ? AggregateIconGeometry.guideRingStrokeWidth : 5.6)
         ctx.setLineCap(.round)
         if scene.bottomActivity == .hidden {
@@ -268,6 +300,16 @@ enum AggregateIconRenderer {
             }
         }
 
+    }
+
+    private static func drawPrimary(ctx: CGContext, scene: AggregateIconSceneState,
+                                    appearance: AggregateIconAppearanceContext, fgPrimary: CGColor) {
+        let c = AggregateIconGeometry.center
+        if let percent = scene.centerPercent {
+            drawCenteredText(ctx: ctx, string: String(percent), center: c,
+                             fontSize: percent == 100 ? 25 : 32, weight: .semibold, color: fgPrimary)
+            return
+        }
         // 3. Center slot (`statusDisc`, `?`, or `foldOnlyContainerGlyph`).
         if case let .statusDisc(color, _) = scene.center, let image = scene.artwork[0] {
             drawArtwork(ctx: ctx, image: image, template: scene.templateSlots.contains(0), center: c,
@@ -291,7 +333,7 @@ enum AggregateIconRenderer {
                 scale = IconCenterSizingPolicy.drawingMultiplier(
                     percentage: percentage, referenceVisibleHeight: referenceHeight
                 )
-            } else if scene.center == .foldOnlyContainerGlyph && !guide {
+            } else if scene.center == .foldOnlyContainerGlyph && !(scene.pointCount == 0) {
                 scale = min(scale, 1.05)
             }
             ctx.saveGState()
@@ -302,23 +344,7 @@ enum AggregateIconRenderer {
                        normalized: scene.centerSizePercentage != nil)
             ctx.restoreGState()
         }
-
-        // 4. Independent bottom system protection activity arc.
-        drawBottomActivity(ctx: ctx, scene: scene,
-                           fgPrimary: fgPrimary, trackColor: trackColor, appearance: appearance)
-
-        // 5. Shared top-right unread badge (`.dot` or `"1"..."99+"`).
-        if includesBadge {
-            drawBadge(
-                ctx: ctx,
-                badge: scene.badge,
-                appearance: appearance,
-                overrideRect: dockBadgeRectOverride
-            )
-        }
     }
-
-    // MARK: - Sub-elements
 
     private static func drawArtwork(
         ctx: CGContext, image: CGImage, template: Bool, center: CGPoint, color: CGColor, radius: CGFloat

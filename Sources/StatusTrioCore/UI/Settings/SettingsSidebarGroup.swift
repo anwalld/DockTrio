@@ -1,18 +1,26 @@
 import SwiftUI
 
-/// One collapsible folder in the Settings sidebar.
-///
-/// The sidebar used to be a flat list of `SettingsView.Section` values, with the
-/// App Icon leaves nested under the only expandable row. It is now four folders
-/// that each own their pages. Keeping the folder order and item mapping here —
-/// instead of scattering order arrays through the view and the tests — makes it
-/// impossible for a page to be listed twice, and the exhaustive `group(for:)`
-/// switch stops a new page from being added without choosing its folder.
+/// Categories for the App Settings directory. All older section identifiers
+/// remain addressable through search, internal navigation and deep links.
 enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     case iconAndMenuBar
     case systemAndDevices
     case monitoringAndData
     case panelAndApp
+
+    static let homeItems: [SettingsSidebarItem] = [.page(.appGroups), .page(.general), .page(.about)]
+
+    static func homeItem(for section: SettingsView.Section) -> SettingsSidebarItem {
+        homeItems.contains(.page(section)) ? .page(section) : .page(.general)
+    }
+
+    var directorySections: [SettingsView.Section] {
+        switch self {
+        case .iconAndMenuBar: return [.appIcon, .dock, .colors, .menuBarInstances, .menuBarGroups]
+        case .systemAndDevices, .monitoringAndData: return items.map(\.section)
+        case .panelAndApp: return [.popover]
+        }
+    }
 
     var id: String { rawValue }
 

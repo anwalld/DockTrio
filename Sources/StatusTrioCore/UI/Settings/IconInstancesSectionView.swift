@@ -28,6 +28,7 @@ struct IconInstancesSectionView: View {
     @StateObject private var listModel: IconInstancesListModel
     @StateObject private var mainEditor: IconEditorContextBox
     @State private var instanceEditor: IconEditorContextBox?
+    @State private var showPanel = false
     @State private var segment: IconEditorSegment = .appearance
     /// The concrete row a sidebar-search result wants to scroll to. Kept
     /// separate from `segment` because switching to the main icon's ring page
@@ -568,15 +569,24 @@ struct IconInstancesSectionView: View {
                     }
                 }
 
-                Picker("", selection: segmentBinding) {
-                    ForEach(availableSegments) { item in
-                        Text(item.title(localization)).tag(item)
-                    }
+                if selectedIsMain && onBack != nil {
+                    Picker("", selection: $showPanel) {
+                        Text(aggregationText(localization, "图标设计", "Icon design")).tag(false)
+                        Text(L(.settingsTabPanel)).tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
 
+                if !showPanel || !selectedIsMain {
+                    Picker("", selection: segmentBinding) {
+                        ForEach(availableSegments) { item in
+                            Text(item.title(localization)).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+
+                }
                 if !selectedIsMain {
                     sharedAppearanceNotice
                 }
@@ -594,7 +604,11 @@ struct IconInstancesSectionView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
-                        editorContent
+                        if selectedIsMain && showPanel {
+                            PopoverSectionView(store: store, statusStore: statusStore).groups
+                        } else {
+                            editorContent
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
