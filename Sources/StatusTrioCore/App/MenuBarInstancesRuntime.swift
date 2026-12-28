@@ -401,6 +401,15 @@ final class MenuBarInstancesRuntime: NSObject {
             }
             .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: StatusItemPlacement.menuBarOrderDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self,
+                      let positions = notification.userInfo?["positions"] as? [String: Double] else { return }
+                self.items.reapplyPreferredPositions(positions)
+            }
+            .store(in: &cancellables)
+
         // One phase frame repaints only the instances that resolved the
         // charging effect; a stopped clock (nil phase) is also how Reduce
         // Motion and an unplugged battery reach this runtime, so the claim is
@@ -1488,7 +1497,8 @@ final class MenuBarInstancesRuntime: NSObject {
     }
 
     private func instanceIsVisibleByKind(_ instance: MenuBarInstance) -> Bool {
-        instance.content.isRing ? iconInstancesVisible : textInstancesVisible
+        guard instance.isDockTrioSupportedRing else { return false }
+        return iconInstancesVisible
     }
 
     /// Whether the main icon may draw in the menu bar. The controller receives

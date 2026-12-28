@@ -119,3 +119,19 @@ enum IconInstancePreset: String, CaseIterable, Identifiable, Sendable {
         }
     }()
 }
+
+extension MenuBarInstance {
+    /// DockTrio retires system-monitoring ring presets (CPU, Battery & Power,
+    /// Fan & Temperature) and text layouts, keeping only AirPods & Input Source
+    /// and user-created non-hardware ring icons.
+    var isDockTrioSupportedRing: Bool {
+        guard let fields = content.ring else { return false }
+        if fields.outerRingContent == .hardwareMonitor { return false }
+        switch IconInstancePreset.preset(for: presetID) {
+        case .cpu, .batteryPower, .fanTemperature:
+            return false
+        case .airPodsInputSource, nil:
+            return true
+        }
+    }
+}

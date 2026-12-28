@@ -131,6 +131,56 @@ enum StatusItemPlacement {
         return widths.max() ?? 10_000
     }
 
+    /// Notification posted after DockTrio writes updated menu-bar item
+    /// preferred positions so active status items re-apply their order.
+    static let menuBarOrderDidChangeNotification =
+        Notification.Name("dockTrio.menuBarOrderDidChange")
+
+    /// Persisted left-to-right order of items in DockTrio's unified menu-bar preview.
+    static let previewOrderDefaultsKey = "dockTrio.menuBarPreviewOrder"
+
+    static func loadPreviewOrder(defaults: UserDefaults = .standard) -> [String] {
+        defaults.stringArray(forKey: previewOrderDefaultsKey) ?? []
+    }
+
+    static func savePreviewOrder(_ order: [String], defaults: UserDefaults = .standard) {
+        defaults.set(order, forKey: previewOrderDefaultsKey)
+    }
+
+    /// Writes decreasing `NSStatusItem Preferred Position` offsets (larger =
+    /// further left in the macOS menu bar) for the supplied left-to-right
+    /// autosave names and notifies active status-item owners to refresh.
+    static func applyMenuBarOrder(
+        autosaveNamesLeftToRight: [String],
+        defaults: UserDefaults = .standard
+    ) {
+        guard !autosaveNamesLeftToRight.isEmpty else { return }
+        let maxPos = currentScreenMaximumPosition
+        let existing = autosaveNamesLeftToRight.compactMap { name in
+            validPosition(
+                defaults.object(forKey: preferredPositionKey(for: name)),
+                maximumPosition: maxPos
+            )
+        }
+        let anchor = min(max(existing.min() ?? defaultMainStatusItemPosition, 120), 600)
+        let step: Double = 38
+        var positions: [String: Double] = [:]
+        let count = autosaveNamesLeftToRight.count
+        for (index, name) in autosaveNamesLeftToRight.enumerated() {
+            let pos = anchor + Double(count - 1 - index) * step
+            positions[name] = pos
+            defaults.set(pos, forKey: preferredPositionKey(for: name))
+            if name == mainStatusItemAutosaveName {
+                defaults.set(pos, forKey: cachedPositionKey)
+            }
+        }
+        NotificationCenter.default.post(
+            name: menuBarOrderDidChangeNotification,
+            object: nil,
+            userInfo: ["positions": positions]
+        )
+    }
+
     private static func cachedPosition(
         defaults: UserDefaults,
         maximumPosition: Double

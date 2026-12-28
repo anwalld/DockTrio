@@ -118,6 +118,22 @@ final class MenuBarInstancesController {
     func item(for id: UUID) -> MenuBarStatusItemHandle? { items[id] }
     func groupItem(for id: UUID) -> MenuBarStatusItemHandle? { groupItems[id] }
 
+    /// Re-applies updated `NSStatusItem Preferred Position` entries for visible
+    /// ring instances without tripping the external user-removal observer.
+    func reapplyPreferredPositions(_ positions: [String: Double], defaults: UserDefaults = .standard) {
+        for (id, handle) in items where handle.isVisible {
+            let name = "statusTrio.menuBarInstance.\(id.uuidString)"
+            guard let pos = positions[name] else { continue }
+            let savedCallback = handle.onVisibilityChange
+            handle.onVisibilityChange = nil
+            handle.isVisible = false
+            defaults.set(pos, forKey: StatusItemPlacement.preferredPositionKey(for: name))
+            handle.isVisible = true
+            handle.onVisibilityChange = savedCallback
+            lastVisible[id] = true
+        }
+    }
+
     func sync(
         _ configuration: MenuBarInstancesConfiguration,
         groups: MenuBarGroupsConfiguration = .empty,

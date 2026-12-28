@@ -226,6 +226,20 @@ final class AppStatusMenu: NSObject {
         appearance.start { [weak self] in self?.refreshImages() }
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refreshImages() }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: StatusItemPlacement.menuBarOrderDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self,
+                      let positions = notification.userInfo?["positions"] as? [String: Double] else { return }
+                for (id, item) in self.items where item.isVisible {
+                    let name = "statusTrio.appStatus.\(id.uuidString)"
+                    guard let pos = positions[name] else { continue }
+                    item.isVisible = false
+                    self.store.defaults.set(pos, forKey: StatusItemPlacement.preferredPositionKey(for: name))
+                    item.isVisible = true
+                }
+            }
+            .store(in: &subscriptions)
     }
 
     func stop() {

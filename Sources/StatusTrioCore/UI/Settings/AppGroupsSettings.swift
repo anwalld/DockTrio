@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension AppCondition {
     var titleKey: LocalizationKey {
@@ -88,6 +89,8 @@ struct AppGroupsSettings: View {
     @State private var showCreatePicker = false
     @State private var showCreateCardPicker = false
     @State private var showMemberPicker = false
+    @State private var menuBarPreviewOrder: [String] = []
+    @State private var draggingPreviewKey: String?
 
     private struct Pending: Identifiable {
         let id = UUID()
@@ -127,9 +130,95 @@ struct AppGroupsSettings: View {
     }
 
     private var ringInstances: [MenuBarInstance] {
-        store.menuBarInstances.instances.filter {
-            guard let fields = $0.content.ring else { return false }
-            return fields.outerRingContent != .hardwareMonitor
+        store.menuBarInstances.instances.filter { $0.isDockTrioSupportedRing }
+    }
+
+    private enum MenuBarPreviewEntry: Identifiable {
+        case main
+        case ring(MenuBarInstance)
+        case appGroup(AppStatusIcon)
+
+        var id: String { storageKey }
+
+        var storageKey: String {
+            switch self {
+            case .main: return "main"
+            case .ring(let instance): return "ring:\(instance.id.uuidString)"
+            case .appGroup(let icon): return "group:\(icon.id.uuidString)"
+            }
+        }
+
+        var autosaveName: String {
+            switch self {
+            case .main: return StatusItemPlacement.mainStatusItemAutosaveName
+            case .ring(let instance): return "statusTrio.menuBarInstance.\(instance.id.uuidString)"
+            case .appGroup(let icon): return "statusTrio.appStatus.\(icon.id.uuidString)"
+            }
+        }
+    }
+
+    private var orderedPreviewEntries: [MenuBarPreviewEntry] {
+        let enabledRings = ringInstances.filter(\.isEnabled).map(MenuBarPreviewEntry.ring)
+        let groups = store.appStatusGroups.icons.map(MenuBarPreviewEntry.appGroup)
+        let all: [MenuBarPreviewEntry] = enabledRings + groups + [.main]
+        let saved = menuBarPreviewOrder.isEmpty
+            ? StatusItemPlacement.loadPreviewOrder(defaults: store.defaults)
+            : menuBarPreviewOrder
+        guard !saved.isEmpty else { return all }
+        let orderIndex = Dictionary(uniqueKeysWithValues: saved.enumerated().map { ($1, $0) })
+        return all.enumerated().sorted { lhs, rhs in
+            let lRank = orderIndex[lhs.element.storageKey] ?? (saved.count + lhs.offset)
+            let rRank = orderIndex[rhs.element.storageKey] ?? (saved.count + rhs.offset)
+            return lRank < rRank
+        }.map(\.element)
+    }
+
+    private func commitPreviewOrder(_ keys: [String]) {
+        menuBarPreviewOrder = keys
+        StatusItemPlacement.savePreviewOrder(keys, defaults: store.defaults)
+        let entries = orderedPreviewEntries
+        StatusItemPlacement.applyMenuBarOrder(
+            autosaveNamesLeftToRight: entries.map(\.autosaveName),
+            defaults: store.defaults
+        )
+    }
+
+    private func movePreviewEntry(_ key: String, delta: Int) {
+        var keys = orderedPreviewEntries.map(\.storageKey)
+        guard let index = keys.firstIndex(of: key) else { return }
+        let target = index + delta
+        guard keys.indices.contains(target) else { return }
+        withAnimation(.easeInOut(duration: 0.16)) {
+            keys.swapAt(index, target)
+            commitPreviewOrder(keys)
+        }
+    }
+
+    private struct PreviewDropDelegate: DropDelegate {
+        let targetKey: String
+        let currentKeys: () -> [String]
+        @Binding var draggingKey: String?
+        let onCommit: ([String]) -> Void
+
+        func dropEntered(info: DropInfo) {
+            guard let draggingKey, draggingKey != targetKey else { return }
+            var keys = currentKeys()
+            guard let from = keys.firstIndex(of: draggingKey),
+                  let to = keys.firstIndex(of: targetKey) else { return }
+            withAnimation(.easeInOut(duration: 0.14)) {
+                let item = keys.remove(at: from)
+                keys.insert(item, at: to)
+                onCommit(keys)
+            }
+        }
+
+        func performDrop(info: DropInfo) -> Bool {
+            draggingKey = nil
+            return true
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            DropProposal(operation: .move)
         }
     }
 
@@ -163,7 +252,10 @@ struct AppGroupsSettings: View {
             }
         }
         .environment(\.settingsSearchReveal, pageReveal)
-        .onAppear { revealSetting() }
+        .onAppear {
+            menuBarPreviewOrder = StatusItemPlacement.loadPreviewOrder(defaults: store.defaults)
+            revealSetting()
+        }
         .onChange(of: revealRequest.token) { _ in revealSetting() }
         .onChange(of: store.appStatusGroups.icons.map(\.id)) { ids in
             if let current = selectedIconID, !ids.contains(current) {
@@ -207,14 +299,15 @@ struct AppGroupsSettings: View {
         hasIcons || target == "appGroups.dock" ? target : "appGroups.new"
     }
 
-    // MARK: - Pinned Simulated Menu-Bar Preview (1:1 Comparison with Trio Main Icon)
+    // MARK: - Pinned Unified Menu-Bar Preview (All Active Icons + Reorder + Click to Edit)
 
     private var pinnedMenuBarPreview: some View {
         let appearance = MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkPreview) ?? .currentDrawing()
         let scale = displayScale
         let fgColor: Color = isDarkPreview ? .white : .black
+        let entries = orderedPreviewEntries
 
-        return VStack(spacing: 6) {
+        return VStack(spacing: 5) {
             ZStack {
                 MenuBarPreviewBackdrop(isDarkBackground: isDarkPreview, cornerRadius: SettingsMetrics.cardCorner)
                     .overlay(
@@ -230,77 +323,31 @@ struct AppGroupsSettings: View {
 
                     Spacer(minLength: 8)
 
-                    // Aggregate icons rendered at their exact menu-bar point height next to Trio's main icon.
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(store.appStatusGroups.icons) { icon in
-                                let output = runtime.presentations.first { $0.id == icon.id }
-                                let targetSize = icon.resolvedIconSize(defaultSize: store.iconSize)
-                                let scene = output?.scene ?? fallbackScene(for: icon)
-                                let isCurrent = selectedIconID == icon.id
-
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.16)) {
-                                        selectedIconID = icon.id
-                                    }
-                                } label: {
-                                    VStack(spacing: 2) {
-                                        if let img = StatusIconRenderer.aggregateMenuBarImage(
-                                            scene: scene,
-                                            height: targetSize,
-                                            scale: scale,
-                                            appearance: appearance
-                                        ) {
-                                            Image(nsImage: img)
-                                                .interpolation(.high)
-                                                .opacity(output?.available == false ? 0.45 : 1.0)
-                                        }
-                                        Text("#\(icon.number) · \(Int(targetSize))pt")
-                                            .font(.system(size: 9.5, weight: isCurrent ? .semibold : .regular, design: .monospaced))
-                                            .foregroundStyle(fgColor.opacity(isCurrent ? 0.92 : 0.62))
-                                    }
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(isCurrent ? Color.accentColor.opacity(isDarkPreview ? 0.28 : 0.16) : Color.clear)
+                        HStack(spacing: 8) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                previewEntryTile(
+                                    entry: entry,
+                                    index: index,
+                                    total: entries.count,
+                                    appearance: appearance,
+                                    scale: scale,
+                                    fgColor: fgColor
+                                )
+                                .onDrag {
+                                    draggingPreviewKey = entry.storageKey
+                                    return NSItemProvider(object: entry.storageKey as NSString)
+                                }
+                                .onDrop(
+                                    of: [UTType.text],
+                                    delegate: PreviewDropDelegate(
+                                        targetKey: entry.storageKey,
+                                        currentKeys: { orderedPreviewEntries.map(\.storageKey) },
+                                        draggingKey: $draggingPreviewKey,
+                                        onCommit: { commitPreviewOrder($0) }
                                     )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(isCurrent ? Color.accentColor.opacity(0.85) : Color.clear, lineWidth: 1)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .help("#\(icon.number)")
+                                )
                             }
-
-                            if !store.appStatusGroups.icons.isEmpty {
-                                Rectangle()
-                                    .fill(fgColor.opacity(0.16))
-                                    .frame(width: 1, height: 24)
-                            }
-
-                            // Trio's own main menu-bar icon rendered at `store.iconSize` for direct 1:1 visual comparison.
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.16)) {
-                                    selectedIconID = nil
-                                    selectedTrioTarget = .main
-                                }
-                            } label: {
-                                VStack(spacing: 2) {
-                                    if let mainImage = trioMainIconPreviewImage(appearance: appearance, scale: scale) {
-                                        Image(nsImage: mainImage)
-                                            .interpolation(.high)
-                                    }
-                                    Text("\(localization.string(.menuBarGroupsMainIcon)) · \(Int(store.iconSize.rounded()))pt")
-                                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(fgColor.opacity(0.68))
-                                }
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                            .help(localization.string(.settingsTabAppIcon))
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -308,8 +355,144 @@ struct AppGroupsSettings: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
-            .frame(minHeight: 54)
+            .frame(minHeight: 58)
+
+            if entries.count > 1 {
+                Text(
+                    localization.resolvedLanguage == .simplifiedChinese
+                        ? "总体预览 · 点击图标直接编辑，拖动或点 ‹ › 调整菜单栏顺序"
+                        : "Unified preview · Click any icon to edit, drag or use ‹ › to reorder"
+                )
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func previewEntryTile(
+        entry: MenuBarPreviewEntry,
+        index: Int,
+        total: Int,
+        appearance: NSAppearance,
+        scale: CGFloat,
+        fgColor: Color
+    ) -> some View {
+        let isCurrent: Bool = {
+            switch entry {
+            case .main: return selectedTrioTarget == .main
+            case .ring(let instance): return selectedTrioTarget == .instance(instance.id)
+            case .appGroup(let icon): return selectedIconID == icon.id
+            }
+        }()
+
+        let title: String = {
+            switch entry {
+            case .main:
+                return "\(localization.string(.menuBarGroupsMainIcon)) · \(Int(store.iconSize.rounded()))pt"
+            case .ring(let instance):
+                let name = MenuBarInstanceNaming.displayName(for: instance, localization: localization)
+                let pt = Int((instance.content.ring?.appearance?.iconSize ?? store.iconSize).rounded())
+                return "\(name) · \(pt)pt"
+            case .appGroup(let icon):
+                let pt = Int(icon.resolvedIconSize(defaultSize: store.iconSize).rounded())
+                return "#\(icon.number) · \(pt)pt"
+            }
+        }()
+
+        let image: NSImage? = {
+            switch entry {
+            case .main:
+                return trioMainIconPreviewImage(appearance: appearance, scale: scale)
+            case .ring(let instance):
+                return ringInstancePreviewImage(instance, appearance: appearance, scale: scale, pointSize: nil)
+            case .appGroup(let icon):
+                let output = runtime.presentations.first { $0.id == icon.id }
+                let targetSize = icon.resolvedIconSize(defaultSize: store.iconSize)
+                let scene = output?.scene ?? fallbackScene(for: icon)
+                return StatusIconRenderer.aggregateMenuBarImage(
+                    scene: scene,
+                    height: targetSize,
+                    scale: scale,
+                    appearance: appearance
+                )
+            }
+        }()
+
+        let dimmed: Bool = {
+            if case .appGroup(let icon) = entry {
+                return runtime.presentations.first { $0.id == icon.id }?.available == false
+            }
+            return false
+        }()
+
+        VStack(spacing: 3) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    switch entry {
+                    case .main:
+                        selectedIconID = nil
+                        selectedTrioTarget = .main
+                    case .ring(let instance):
+                        selectedIconID = nil
+                        selectedTrioTarget = .instance(instance.id)
+                    case .appGroup(let icon):
+                        selectedTrioTarget = nil
+                        selectedIconID = icon.id
+                    }
+                }
+            } label: {
+                VStack(spacing: 2) {
+                    if let image {
+                        Image(nsImage: image)
+                            .interpolation(.high)
+                            .opacity(dimmed ? 0.45 : 1.0)
+                    }
+                    Text(title)
+                        .font(.system(size: 9.5, weight: isCurrent ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(fgColor.opacity(isCurrent ? 0.92 : 0.68))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if total > 1 {
+                HStack(spacing: 6) {
+                    Button {
+                        movePreviewEntry(entry.storageKey, delta: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(fgColor.opacity(index > 0 ? 0.72 : 0.22))
+                            .frame(width: 14, height: 12)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(index == 0)
+
+                    Button {
+                        movePreviewEntry(entry.storageKey, delta: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(fgColor.opacity(index < total - 1 ? 0.72 : 0.22))
+                            .frame(width: 14, height: 12)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(index == total - 1)
+                }
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isCurrent ? Color.accentColor.opacity(isDarkPreview ? 0.28 : 0.16) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(isCurrent ? Color.accentColor.opacity(0.85) : Color.clear, lineWidth: 1)
+        )
+        .help(title)
     }
 
     private func trioMainIconPreviewImage(appearance: NSAppearance, scale: CGFloat) -> NSImage? {

@@ -25,18 +25,11 @@ struct IconGuideSetupView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(alignment: .top, spacing: 14) {
-                setupCard(
-                    title: .guideSetupPanelTitle,
-                    subtitle: .guideSetupPanelDescription,
-                    items: panelItems
-                )
-                setupCard(
-                    title: .guideSetupMenuBarTitle,
-                    subtitle: .guideSetupMenuBarDescription,
-                    items: menuBarItems
-                )
-            }
+            setupCard(
+                title: .guideSetupPanelTitle,
+                subtitle: .guideSetupPanelDescription,
+                items: panelItems
+            )
         }
     }
 
@@ -137,7 +130,9 @@ struct IconGuideSetupView: View {
     // MARK: - Items
 
     private var panelItems: [IconGuideSetupItem] {
-        IconGuideSetupActions.orderedPanelSections(settings: settings).map { section in
+        IconGuideSetupActions.orderedPanelSections(settings: settings)
+            .filter { $0 != .hardwareMonitor }
+            .map { section in
             IconGuideSetupItem(
                 id: "panel.\(section.rawValue)",
                 title: localization.string(section.titleKey),

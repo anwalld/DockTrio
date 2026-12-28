@@ -264,6 +264,7 @@ final class StatusBarController: NSObject {
     private let preferenceRenderCoalescer = IconRenderCoalescer()
     private var iconImmediateCancellable: AnyCancellable?
     private var uiRefreshIntervalCancellable: AnyCancellable?
+    private var menuBarOrderCancellable: AnyCancellable?
     /// The template base and button footprint, kept so a custom-raster fallback
     /// can restore the independent template presentation.
     private var staticBase: NSImage?
@@ -613,6 +614,22 @@ final class StatusBarController: NSObject {
             .removeDuplicates()
             .sink { [weak self] _ in
                 self?.applyIconRenderCadence()
+            }
+
+        menuBarOrderCancellable = NotificationCenter.default
+            .publisher(for: StatusItemPlacement.menuBarOrderDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self,
+                      self.isStatusItemVisible,
+                      let positions = notification.userInfo?["positions"] as? [String: Double],
+                      let pos = positions[StatusItemPlacement.mainStatusItemAutosaveName] else { return }
+                self.statusItem.isVisible = false
+                self.statusItemDefaults.set(
+                    pos,
+                    forKey: StatusItemPlacement.preferredPositionKey(for: StatusItemPlacement.mainStatusItemAutosaveName)
+                )
+                self.statusItem.isVisible = true
             }
 
         iconImmediateCancellable = iconPresentation.immediateUpdates
