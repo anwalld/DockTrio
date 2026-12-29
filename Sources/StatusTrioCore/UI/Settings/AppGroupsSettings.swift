@@ -582,7 +582,7 @@ struct AppGroupsSettings: View {
         let dock = store.showsDockIcon
         let hidden = config.icons.filter { !config.isDisplayed($0, dock: dock) }
         let systemVisible = store.appIconVisibility.showsMainIcon || (dock && config.dockID == nil)
-        let columns = [GridItem(.adaptive(minimum: 240), spacing: 16)]
+        let columns = [GridItem(.adaptive(minimum: 300), spacing: 16)]
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(word("正在显示", "Visible")).font(.headline)
@@ -828,6 +828,7 @@ struct AppGroupsSettings: View {
 
                 Color.clear.frame(width: 30, height: 16)
             }
+            .lineLimit(1)
             .padding(.horizontal, 14)
             .padding(.top, 12)
             .padding(.bottom, 6)
@@ -1957,6 +1958,7 @@ private struct AppGroupOverviewCard: View {
 
                     Color.clear.frame(width: 32, height: 16)
                 }
+                .lineLimit(1)
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
                 .padding(.bottom, 6)
