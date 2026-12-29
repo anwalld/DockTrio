@@ -83,10 +83,11 @@ struct StatusPopoverView: View {
                 .environment(\.airPodsConversationCache, panel.store.airPodsConversationCache)
                 .environment(\.statusPanelVisibility, layoutMetrics.visibilityPublisher)
         } footer: {
-            if host == .primary, panel.isSummaryVisible {
-                pinnedFooter
-            }
+            pinnedFooter
         }
+        // The footer now persists across routes. Reset the scroller only when
+        // this window changes pages, keeping a side-by-side summary in place.
+        .id(host == .primary && aggregateOptions == nil && panel.isSummaryVisible ? .summary : panel.route)
         .environment(\.panelCardSurfaceStyle, PanelCardSurfaceStyle.resolve(effectiveMaterial))
         .environment(\.statusPanelDetailHost, host == .detail)
         .environment(\.statusPanelInstanceDetailOnly, host == .primary && panel.isInstanceDetailOnly)
@@ -281,14 +282,12 @@ struct StatusPopoverView: View {
         }
     }
 
-    /// The footer only renders on the summary route, so its rule follows the
-    /// sections that are actually drawn. When every section is hidden the rule
-    /// would otherwise sit over an empty page.
+    /// Avoid a divider above an empty summary. Detail pages always have content.
     private var showsFooterRule: Bool {
-        headerContent != nil || !displayedSections.isEmpty
+        host == .detail || !panel.isSummaryVisible || headerContent != nil || !displayedSections.isEmpty
     }
 
-    /// The summary footer, pinned to the panel's bottom edge (#237).
+    /// Shared settings and quit actions, pinned to the panel's bottom edge (#237).
     private var pinnedFooter: some View {
         VStack(spacing: 12) {
             if showsFooterRule {

@@ -104,8 +104,7 @@ struct AppStatusPresentation: Equatable, Identifiable, Sendable {
     }
 
     var panelRows: [AppStatusRow] {
-        guard let ids = icon.panelAppIDs else { return rows }
-        return ids.compactMap { id in rows.first { $0.id == id } }
+        icon.panelMembers.compactMap { member in rows.first { $0.id == member.id } }
     }
 
     var sections: [Section] { sections(for: rows) }
@@ -219,21 +218,9 @@ extension IconPresentationMapper {
                                               footerStrokePercentage: icon.footerStrokePercentage,
                                               activityKinds: activityKinds)
         composite.centerPercent = centerValue
-        composite.style = icon.style
+        composite.style = .ring // Legacy style stays on the icon for lossless round trips.
         composite.showsTrack = icon.showsTrack
         composite.showsCenter = icon.showsCenter
-        if icon.style == .text || icon.style == .iconAndText {
-            switch icon.bottomSource {
-            case .battery, .volume: composite.valueText = bottomPercent.map { "\($0)%" } ?? "—"
-            case .unreadDots, .unreadLength:
-                switch badge {
-                case .count(let count): composite.valueText = count > 99 ? "99+" : String(count)
-                case .dot: composite.valueText = "•"
-                case .none: composite.valueText = "0"
-                }
-            case .activity, .none: composite.valueText = centerValue.map { "\($0)%" } ?? String(icon.displayName.prefix(5))
-            }
-        }
         return IconSceneState(aggregate: composite)
     }
 }

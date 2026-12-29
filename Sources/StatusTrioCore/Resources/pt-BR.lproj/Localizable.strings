@@ -312,6 +312,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "Abrir Ajustes do Sistema";
 "settings.updates.title" = "Atualizações";
 "settings.updates.automatic" = "Verificar atualizações automaticamente";
+"settings.updates.channel" = "Canal de atualização";
+"settings.updates.channelDescription" = "Esta escolha também vale para as verificações automáticas. As versões prévias podem ser instáveis.";
+"settings.updates.stable" = "Apenas versões estáveis";
+"settings.updates.preview" = "Versões prévias";
 "settings.updates.check" = "Verificar atualizações…";
 "settings.updates.checkViaGitee" = "Verificar via Gitee";
 "settings.updates.giteeLaggingTitle" = "O espelho do Gitee pode estar atrasado";

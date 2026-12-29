@@ -9,3 +9,4 @@ Generated from `SettingsSemanticCatalog`. Do not edit by hand.
 | `general.language` | 语言 | `enumeration` | — | (localization) |
 | `general.launchAtLogin` | 登录时启动 | `boolean` | — | (launchAtLogin) |
 | `general.menuBarRightClickAction` | 菜单栏右键行为 | `enumeration` | — | menuBarRightClickAction |
+| `general.updateChannel` | 更新渠道 | `enumeration` | `stable` | dockTrioUpdateChannel |

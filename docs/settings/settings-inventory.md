@@ -6,6 +6,10 @@
 
 This document is the authoritative inventory of every persisted / user-visible setting surface in Status Trio. It is generated from the Swift sources (see *Method*) and reviewed per module. It intentionally does **not** treat the number of `SettingsPreferenceCatalog` entries as the total settings count.
 
+## DockTrio 0.1.2
+
+`general.updateChannel` is an on-device preference owned by UpdaterManager. The key `dockTrioUpdateChannel` accepts `stable` (default) and `preview`. General settings and manual checks use the same selection. Automatic checks follow it. Import, export and development profiles exclude this preference.
+
 ## Method
 
 - Enumerated every `@Published` property across `Sources/StatusTrioCore/Settings/*.swift` (the settings surface), every `static let *DefaultsKey` storage key, and every codec-backed (`Data`) persisted blob.

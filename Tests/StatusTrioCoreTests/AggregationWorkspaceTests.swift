@@ -46,7 +46,7 @@ struct AggregationWorkspaceTests {
         #expect(!config.isDisplayed(config.icons[0], dock: false))
     }
 
-    @Test func sharedScenePreservesVisualModeAndValue() throws {
+    @Test func legacyStylesPersistButRenderTheSameAggregateRing() throws {
         var config = AppStatusConfiguration()
         config.createIcon(bottom: .volume)
         var icon = config.icons[0]
@@ -56,11 +56,12 @@ struct AggregationWorkspaceTests {
             let scene = IconPresentationMapper.aggregate(icon: icon, rows: [], badge: .none,
                 activity: .unavailable(reason: .unsupportedOrMissingState), bottomPercent: 49)
             let aggregate = try #require(scene.aggregate)
-            #expect(aggregate.style == style)
-            if style == .text || style == .iconAndText { #expect(aggregate.valueText == "49%") }
+            #expect(aggregate.style == .ring)
+            #expect(aggregate.bottomActivity == .metric(percent: 49))
+            #expect(icon.style == style)
             scenes.insert(aggregate)
         }
-        #expect(scenes.count == 4)
+        #expect(scenes.count == 1)
     }
 
     @MainActor @Test func dockOnlySurvivesRestartAndRejectsAnUnreachableImport() throws {
@@ -105,6 +106,7 @@ extension AggregationWorkspaceTests {
         destination.panelAppIDs = ["chat"]
         source.updatePanel { $0.width = 442 }
         source.members = [.init(id: "code", team: nil, position: 1, wantsFolding: true)]
+        source.panelAppIDs = ["code"]
         destination.copy(.panelAppearance, from: source)
         #expect(destination.resolvedPanel.panelWidth == 442)
         #expect(destination.resolvedPanel.sections == [.volume])
@@ -139,6 +141,49 @@ extension AggregationWorkspaceTests {
         config.removePanelApp(chat.id, from: id)
         #expect(config.icons[0].members.first?.readsBadge == true)
         config.setBadge(false, for: chat, in: id)
+        #expect(config.icons[0].members.isEmpty)
+    }
+
+    @Test func wholeCopyKeepsHiddenSourcesAndPanelResetRestoresIconDefaults() throws {
+        var config = AppStatusConfiguration()
+        config.createIcon()
+        let id = config.icons[0].id
+        let chat = AppStatusMember(id: "chat", team: nil, position: 2)
+        let mail = AppStatusMember(id: "mail", team: nil, position: nil)
+        let badge = AppStatusMember(id: "badge", team: nil, position: nil)
+        config.bind(chat, to: id)
+        config.addPanelApp(mail, to: id)
+        config.setBadge(true, for: badge, in: id)
+        config.removePanelApp(chat.id, from: id)
+        config.createIcon(copying: config.icons[0])
+        #expect(config.icons[1].panelMembers == [mail])
+        #expect(config.icons[1].members == config.icons[0].members)
+        config.icons[1].reset(.panel)
+        #expect(config.icons[1].panelMembers == [chat])
+        #expect(config.icons[1].members.map(\.id) == ["chat", "badge"])
+        #expect(config.icons[1].members.last?.readsBadge == true)
+        #expect(config.icons[0].panelMembers == [mail])
+        config.icons[1].reset(.all)
+        #expect(config.icons[1].members.isEmpty)
+        #expect(config.icons[1].panelMembers.isEmpty)
+        #expect(config.isValid)
+    }
+
+    @Test func badgeOnlyBecomesAnIconSourceThenReturnsToIndependentBadge() {
+        var config = AppStatusConfiguration()
+        config.createIcon()
+        let id = config.icons[0].id
+        let app = AppStatusMember(id: "chat", team: nil, position: 1)
+        config.setBadge(true, for: app, in: id)
+        #expect(config.icons[0].panelMembers.isEmpty)
+        config.bind(app, to: id)
+        #expect(config.icons[0].panelMembers.map(\.id) == [app.id])
+        config.removePanelApp(app.id, from: id)
+        config.remove(app: app.id, from: id, confirmed: true)
+        #expect(config.icons[0].panelMembers.isEmpty)
+        #expect(config.icons[0].members.first?.position == nil)
+        #expect(config.icons[0].members.first?.readsBadge == true)
+        config.setBadge(false, for: app, in: id)
         #expect(config.icons[0].members.isEmpty)
     }
 

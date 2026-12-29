@@ -26,7 +26,7 @@
 ### New Capabilities
 
 - `aggregation-workspace` — 首页、可见入口、统一编辑和快捷键。
-- `icon-composition` — 四种样式、来源组合、提醒与共享采集。
+- `icon-composition` — 圆环设计、来源组合、提醒与共享采集。
 - `per-icon-panels` — 独立面板、系统设备、应用与交互。
 - `aggregation-preferences` — 全局设置、配置迁移、复制和恢复。
 - `recoverable-item-folding` — 选择性收纳、恢复选择与故障恢复。

@@ -136,3 +136,20 @@
 第一次 full 通过测试后，检查版与验收包并行重建 MobileBattery 的依赖，造成 OpenSSL Makefile.new 冲突。改为检查版结束后串行重跑 full。
 
 2026-12-30 复核串行结果。3a577ea 的 full 通过，XCTest 共 5274 项，111 项跳过、0 失败，Swift Testing 通过 1577 项。Release 编译、非 Universal 的 Ad-hoc 本地包、平台与依赖检查均通过。独立检查版本地签名校验通过，原测试进程已退出。三段各 120 秒的观察均未记录激活事件，最大采样间隔约 333 毫秒。未进行 Ventura 实机、正式签名、公证或发布。T6 仍需核对逐位置颜色继承和双端实际显示，T14 仍需逐项检查继承与重置。整体保持 9/19，暂不归档。
+
+## 0.1.2 (3) · preview · 2026-12-30
+
+基线为 5419d97，复查 origin/main 020b8da，分叉点 a053a84。先行版不合并、不创建标签，正式源保持原样。
+
+| 维度 | 证据与范围 |
+| --- | --- |
+| 完整性 | 21 条要求、25 个场景，沿用上方 T1–T19 证据。T20 的空面板实际退出和主窗口按键尚未实测，T21 的真实升级单独记录。 |
+| 正确性 | AppStatusConfiguration.swift:154、312–405 和 AppStatusPresentation.swift:106、221 处理面板名单及圆环。AppStatusConfigurationTests、AggregationWorkspaceTests、SettingsTransferIconTests 覆盖隐藏、恢复、旧名单和配置传输。 |
+| 一致性 | AppGroupsSettings.swift:331、510、1278 与 IconInstancesSectionView.swift:524 共用原菜单栏组件，保持共享场景。PopoverFooterView.swift:68 和 StatusPopoverView.swift:86 固定退出。SettingsWindowController.swift:424 限定本窗口快捷键。UpdaterManager.swift:80、184 和 UpdateChannel.swift 使用内置源与本机选择。 |
+| 运行环境 | macOS 27.3.1，Ventura NOT RUN。未验证 Universal、Developer ID、公证或特权 Helper。 |
+
+Computer Use 通过独立 Debug 包检查首页、空白图标、Finder 与两个图标、控制中心、时间、五个展开开关及优先级。首次截图发现原生 Menu 压缩大加号，随后改用整卡按钮。第二次对齐修订后以离屏 NSHostingView 检查 752 pt 内容宽度的深浅色布局，两栏同宽且上下对齐，优先级完整显示。离屏数据为空列表，未覆盖长列表滚动、所有窗口尺寸或最终卡片的真实点击。两个独立实例均出现前台激活，未操作正式版，未测键盘路由、指针、剪贴板和空间切换。
+
+底栏延伸至详情页后，StatusPanelHeightCapTests.testChangingRoutesReturnsThePageToTheTop 检出 22 pt 滚动残留。滚动视图按当前宿主页标识重建后原断言通过。最终 XCTest 5274 项中跳过 111 项、失败 0 项，Swift Testing 1584 项通过。可见窗口测试未启用。
+
+**未归档**。T1–T3、T6、T11、T13、T14、T17–T19 的未结项与补验建议见上方逐项表。T20 需在独立交互会话补验快捷键和退出。T21 需区分 Sparkle 实际安装与应用内弹窗操作。

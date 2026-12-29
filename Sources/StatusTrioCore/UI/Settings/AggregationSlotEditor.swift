@@ -24,22 +24,19 @@ struct AggregationSlotEditor: View {
                 }.pickerStyle(.segmented).labelsHidden().padding(10)
 
             }
-            SettingsRow("desktopcomputer", title: aggregationText(localization, "系统与设备", "System & devices"),
-                        subtitle: AggregationMetric.allCases.filter { enabled.contains($0) }.map { title($0) }.joined(separator: " · ")) {
-                Menu(localization.string(.menuBarEditorAdd)) {
-                    ForEach(AggregationMetric.allCases, id: \.self) { metric in
-                        Toggle(title(metric), isOn: Binding(get: { enabled.contains(metric) }, set: { on in
-                            var next = icon
-                            var values = enabled
-                            if on { values.insert(metric) } else { values.remove(metric) }
-                            next.metrics[slot] = values.isEmpty ? nil : values
-                            save(next)
-                        }))
-                    }
-                }.fixedSize()
+            ForEach(AggregationMetric.allCases, id: \.self) { metric in
+                SettingsRow(title: title(metric)) {
+                    Toggle(title(metric), isOn: Binding(get: { enabled.contains(metric) }, set: { on in
+                        var next = icon
+                        var values = enabled
+                        if on { values.insert(metric) } else { values.remove(metric) }
+                        next.metrics[slot] = values.isEmpty ? nil : values
+                        save(next)
+                    })).labelsHidden().toggleStyle(.switch)
+                }
             }
             let order = icon.priority ?? AppCondition.allCases
-            SettingsRow("arrow.up.arrow.down", title: aggregationText(localization, "状态优先级", "Status priority")) {
+            SettingsRow(title: aggregationText(localization, "状态优先级", "Status priority")) {
                 Menu(order.first?.title(localization) ?? "") {
                     ForEach(order, id: \.self) { state in
                         Button(state.title(localization)) {

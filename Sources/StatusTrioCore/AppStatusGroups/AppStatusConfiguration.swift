@@ -45,6 +45,8 @@ struct AppStatusMember: Identifiable, Codable, Equatable, Sendable {
     var independentBadge: Bool?
     var additionalPositions: Set<Int>?
 
+    var isIconSource: Bool { position != nil || displacedFrom != nil }
+
     var readsBadge: Bool {
         signals.contains(.messages) && (position != nil || independentBadge == true)
     }
@@ -136,7 +138,8 @@ struct AppStatusIcon: Identifiable, Codable, Equatable, Sendable {
     /// When `nil`, the icon follows Trio's main menu-bar icon size (`SettingsStore.iconSize`).
     var iconSize: Double? = nil
 
-    // Legacy documents used all members as shortcuts. Freeze that list on the first edit.
+    // An explicit list (even []) owns panel order and visibility. Only a new icon
+    // binding adds a default shortcut. Repositioning cannot undo a user's removal.
     var panelAppIDs: [String]?
     var name: String?
     var showsInMenuBar = true
@@ -149,7 +152,10 @@ struct AppStatusIcon: Identifiable, Codable, Equatable, Sendable {
     var showsCenter = true
 
     var panelMembers: [AppStatusMember] {
-        guard let panelAppIDs else { return members }
+        guard let panelAppIDs else {
+            // Legacy list-only members were shortcuts. Standalone badge readers are opt-in.
+            return members.filter { $0.isIconSource || !$0.readsBadge }
+        }
         return panelAppIDs.compactMap { id in members.first { $0.id == id } }
     }
 
@@ -291,9 +297,10 @@ struct AppStatusConfiguration: Codable, Equatable, Sendable {
     mutating func remove(app: String, from iconID: UUID, confirmed: Bool) {
         guard confirmed, let i = icons.firstIndex(where: { $0.id == iconID }),
               let j = icons[i].members.firstIndex(where: { $0.id == app }) else { return }
-        if icons[i].panelMembers.contains(where: { $0.id == app }) {
+        let shortcuts = icons[i].panelMembers.map(\.id)
+        if shortcuts.contains(app) || icons[i].members[j].independentBadge == true {
+            icons[i].panelAppIDs = shortcuts
             icons[i].members[j].additionalPositions = nil
-            icons[i].members[j].independentBadge = nil
             icons[i].members[j].position = nil
             icons[i].members[j].displacedFrom = nil
         } else {
@@ -305,7 +312,7 @@ struct AppStatusConfiguration: Codable, Equatable, Sendable {
         guard let i = icons.firstIndex(where: { $0.id == iconID }),
               icons[i].panelMembers.contains(where: { $0.id == id }) else { return }
         icons[i].panelAppIDs = icons[i].panelMembers.map(\.id).filter { $0 != id }
-        icons[i].members.removeAll { $0.id == id && $0.position == nil && $0.displacedFrom == nil && !$0.readsBadge }
+        icons[i].members.removeAll { $0.id == id && !$0.isIconSource && !$0.readsBadge }
     }
 
     @discardableResult
@@ -368,11 +375,14 @@ struct AppStatusConfiguration: Codable, Equatable, Sendable {
         if let destination {
             guard let i = icons.firstIndex(where: { $0.id == destination }) else { return false }
             if candidate.position == nil && !confirmed { return addPanelApp(candidate, to: destination) }
-            copy.icons[i].panelAppIDs = icons[i].panelMembers.map(\.id)
+            var shortcuts = icons[i].panelMembers.map(\.id)
             if let j = icons[i].members.firstIndex(where: { $0.id == candidate.id }) {
                 var member = icons[i].members[j]
                 guard member.team == candidate.team, confirmed || member.position == nil else { return false }
-                if member.position != candidate.position {
+                if (!member.isIconSource || candidate.position == nil), !shortcuts.contains(candidate.id) {
+                    shortcuts.append(candidate.id)
+                }
+                if member.position != candidate.position || member.displacedFrom != nil {
                     if let slot = candidate.position { member.additionalPositions?.remove(slot) }
                     else { member.additionalPositions = nil }
                     member.position = candidate.position
@@ -384,11 +394,13 @@ struct AppStatusConfiguration: Codable, Equatable, Sendable {
                 var member = candidate
                 member.inheritBehavior(in: icons[i], supported: supported)
                 copy.icons[i].members.append(member)
+                shortcuts.append(candidate.id)
             }
+            copy.icons[i].panelAppIDs = shortcuts
         } else {
             guard nextNumber < Int.max - 1 else { return false }
             copy.icons.append(.init(id: UUID(), number: nextNumber, pointCount: candidate.position == nil ? 0 : 4,
-                                    members: [candidate], panelAppIDs: candidate.position == nil ? [candidate.id] : []))
+                                    members: [candidate], panelAppIDs: [candidate.id]))
             copy.nextNumber += 1
         }
         guard copy.isValid else { return false }

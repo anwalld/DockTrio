@@ -97,7 +97,7 @@ extension AppStatusIcon {
             bottomSource = source.bottomSource
             pointCount = source.pointCount
             let previous = members
-            members = source.members.filter { $0.position != nil || $0.displacedFrom != nil || $0.readsBadge }.map { item in
+            members = source.members.filter { $0.isIconSource || $0.readsBadge }.map { item in
                 var copy = item
                 copy.colors = previous.first { $0.id == item.id }?.colors ?? [:]
                 copy.wantsFolding = false
@@ -134,10 +134,10 @@ extension AppStatusIcon {
     mutating func reset(_ scope: Reset) {
         if scope == .sizes { resetScales(); return }
         if scope == .all || scope == .panel {
-            panelAppIDs = []
+            panelAppIDs = scope == .panel ? members.filter(\.isIconSource).map(\.id) : []
             panelSections = []
             panelOptions = nil
-            members.removeAll { $0.position == nil && $0.displacedFrom == nil && !$0.readsBadge }
+            members.removeAll { !$0.isIconSource && !$0.readsBadge }
         }
         if scope == .all || scope == .design {
             let blank = Self(id: id, number: number, pointCount: 4, members: [])

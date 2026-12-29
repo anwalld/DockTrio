@@ -474,8 +474,7 @@ final class AppStatusMenu: NSObject {
         if byHover { options.action = .panel }
         let style = options.material ?? store.panelBackgroundStyle
         let closePanel: () -> Void = { [weak window] in window?.close() }
-        if !options.sections.isEmpty || options.action.detailSection != nil,
-           let interactiveRoot = makeInteractivePanel?(
+        if let interactiveRoot = makeInteractivePanel?(
                AnyView(AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text)),
                options,
                window.layoutMetrics,

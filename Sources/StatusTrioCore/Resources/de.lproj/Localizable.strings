@@ -312,6 +312,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "Systemeinstellungen öffnen";
 "settings.updates.title" = "Updates";
 "settings.updates.automatic" = "Automatisch nach Updates suchen";
+"settings.updates.channel" = "Update-Kanal";
+"settings.updates.channelDescription" = "Die Auswahl gilt auch für automatische Prüfungen. Vorschauversionen können instabil sein.";
+"settings.updates.stable" = "Nur stabile Versionen";
+"settings.updates.preview" = "Vorschauversionen";
 "settings.updates.check" = "Nach Updates suchen…";
 "settings.updates.checkViaGitee" = "Über Gitee prüfen";
 "settings.updates.giteeLaggingTitle" = "Der Gitee-Spiegel kann hinter GitHub zurückliegen";

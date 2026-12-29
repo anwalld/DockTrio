@@ -320,6 +320,21 @@ struct GeneralSectionView: View {
                 title: localization.string(.settingsUpdatesAutomatic),
                 isOn: updaterManager.automaticallyChecksForUpdatesBinding
             )
+            SettingsDivider()
+            SettingsRow(
+                "arrow.triangle.branch", tint: .blue,
+                title: localization.string(.settingsUpdatesChannel),
+                subtitle: localization.string(.settingsUpdatesChannelDescription)
+            ) {
+                Picker(localization.string(.settingsUpdatesChannel), selection: $updaterManager.updateChannel) {
+                    ForEach(UpdateChannel.allCases, id: \.self) { channel in
+                        Text(localization.string(channel.titleKey)).tag(channel)
+                    }
+                }
+                .labelsHidden()
+                .settingsMenuPickerWidth()
+                .disabled(updaterManager.sessionInProgress)
+            }
         }
     }
 

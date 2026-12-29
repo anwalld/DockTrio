@@ -23,6 +23,12 @@ struct AppStatusConfigurationTests {
         #expect(config.icons[1].members.last == candidate)
         let wrongTeam = !config.bind(.init(id: first.id, team: "OTHER", position: 0), to: nil)
         #expect(wrongTeam)
+        #expect(config.icons[0].panelMembers.map(\.id) == [first.id, "chat.two"])
+        let duplicate = config.addPanelApp(first, to: group.id)
+        #expect(!duplicate)
+        config.removePanelApp("chat.two", from: group.id)
+        config.removePanelApp(first.id, from: group.id)
+        #expect(config.icons[0].panelMembers.isEmpty)
         let added = config.addPanelApp(first, to: group.id)
         #expect(added)
         #expect(config.icons[0].panelMembers == [first])
@@ -46,21 +52,48 @@ struct AppStatusConfigurationTests {
         #expect(!invalid.isValid)
     }
 
-    @Test func legacyPanelFreezesBeforeDesignEdit() throws {
+    @Test func legacyPanelKeepsExistingShortcutsWhenAddingNewSources() throws {
         let id = UUID()
         let app = AppStatusMember(id: "chat", team: nil, position: 0)
         var config = AppStatusConfiguration(icons: [.init(id: id, number: 1, pointCount: 2, members: [app])], nextNumber: 2)
         #expect(config.icons[0].panelMembers == [app])
-        config.bind(.init(id: "mail", team: nil, position: 1), to: id)
-        #expect(config.icons[0].panelMembers == [app])
+        let mail = AppStatusMember(id: "mail", team: nil, position: 1)
+        config.bind(mail, to: id)
+        #expect(config.icons[0].panelMembers == [app, mail])
         config.remove(app: app.id, from: id, confirmed: true)
-        #expect(config.icons[0].panelMembers.map(\.id) == ["chat"])
+        #expect(config.icons[0].panelMembers.map(\.id) == ["chat", "mail"])
         #expect(config.icons[0].members.first?.position == nil)
         config.removePanelApp(app.id, from: id)
         #expect(config.icons[0].members.map(\.id) == ["mail"])
+        config.removePanelApp(mail.id, from: id)
         let restored = try #require(AppStatusConfiguration.decode(try JSONEncoder().encode(config)))
         #expect(restored.icons[0].panelAppIDs == [])
         #expect(restored.icons[0].panelMembers.isEmpty)
+    }
+
+    @Test func legacyExplicitPanelKeepsOrderAndOmissionsAcrossMoves() throws {
+        let id = UUID()
+        var hidden = AppStatusMember(id: "hidden", team: "TEAM", position: 2)
+        let visible = AppStatusMember(id: "visible", team: nil, position: 0)
+        let shortcut = AppStatusMember(id: "shortcut", team: nil, position: nil)
+        let icon = AppStatusIcon(id: id, number: 1, pointCount: 2, members: [hidden, visible, shortcut],
+                                 panelAppIDs: ["shortcut", "visible"])
+        let old = AppStatusConfiguration(icons: [icon], nextNumber: 2)
+        var config = try #require(AppStatusConfiguration.decode(try JSONEncoder().encode(old)))
+        #expect(config.icons[0].panelMembers == [shortcut, visible])
+        config.icons[0].resize(to: 1)
+        hidden.position = 1
+        config.bind(hidden, to: id, confirmed: true)
+        #expect(config.icons[0].members.first == hidden)
+        let added = AppStatusMember(id: "new", team: nil, position: 0)
+        config.bind(added, to: id)
+        #expect(config.icons[0].panelMembers == [shortcut, visible, added])
+        let impostor = AppStatusMember(id: hidden.id, team: "OTHER", position: nil)
+        let rejected = config.addPanelApp(impostor, to: id)
+        #expect(!rejected)
+        config.addPanelApp(hidden, to: id)
+        #expect(config.icons[0].panelMembers == [shortcut, visible, added, hidden])
+        #expect(config.isValid)
     }
 
     @Test func movingIntoSharedSlotUsesSupportedSignalsAndPreservesColors() throws {

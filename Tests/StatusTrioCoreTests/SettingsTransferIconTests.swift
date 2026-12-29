@@ -22,6 +22,11 @@ struct SettingsTransferIconTests {
         original.dockID = id
         original.icons[0].members = [.init(id: "test.mail", team: "TEAM", position: 0, wantsFolding: true)]
         original.icons[0].panelAppIDs = ["test.mail"]
+        original.bind(.init(id: "test.hidden", team: nil, position: 1), to: id)
+        original.removePanelApp("test.hidden", from: id)
+        original.addPanelApp(.init(id: "test.shortcut", team: nil, position: nil), to: id)
+        original.setBadge(true, for: .init(id: "test.badge", team: nil, position: nil), in: id)
+        let shortcuts = ["test.mail", "test.shortcut"]
         original.icons[0].setScale(1.1, at: 0)
         original.icons[0].updatePanel { $0.width = 400 }
         #expect(store.setAppStatusGroups(original))
@@ -38,6 +43,9 @@ struct SettingsTransferIconTests {
         #expect(copy.displayName == "Mail (2)")
         #expect(!copy.showsInMenuBar)
         #expect(copy.members.first?.wantsFolding == false)
+        #expect(copy.panelMembers.map(\.id) == shortcuts)
+        #expect(copy.members.first { $0.id == "test.hidden" }?.position == 1)
+        #expect(copy.members.first { $0.id == "test.badge" }?.readsBadge == true)
         #expect(copy.centerSizePercentage == nil)
         #expect(copy.scale(at: 0) == 1.1)
         #expect(copy.resolvedPanel.width == 400)
@@ -63,6 +71,7 @@ struct SettingsTransferIconTests {
         ]).encoded()
         let incoming = try session.stageImport(full, replaceGroups: true)
         #expect(incoming.incomingGroups?.icons.first?.members.first?.wantsFolding == false)
+        #expect(incoming.incomingGroups?.icons.first?.panelMembers.map(\.id) == shortcuts)
     }
 
     @Test func preUpgradeBackupPrecedesLegacyRepairAndSurvivesRelaunch() throws {

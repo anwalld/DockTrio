@@ -312,6 +312,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "打开系统设置";
 "settings.updates.title" = "更新";
 "settings.updates.automatic" = "自动检查更新";
+"settings.updates.channel" = "更新渠道";
+"settings.updates.channelDescription" = "自动检查也会使用此渠道。先行版可能不稳定。";
+"settings.updates.stable" = "仅正式版";
+"settings.updates.preview" = "先行版";
 "settings.updates.check" = "检查更新…";
 "settings.updates.checkViaGitee" = "通过 Gitee 更新";
 "settings.updates.giteeLaggingTitle" = "Gitee 镜像版本可能滞后";

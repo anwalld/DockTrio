@@ -508,7 +508,7 @@ private actor ControlledTunnelReader: MihomoTunnelReading {
 }
 
 extension AppStatusIntegrationTests {
-    @Test func addingAtRingPointReusesMemberWithoutChangingOtherPointsOrPanel() throws {
+    @Test func addingAtRingPointShowsMembersOnceAndAllowsIndependentHiding() throws {
         var groups = config("chat")
         let id = groups.icons[0].id
         let panel = groups.icons[0].panelMembers.map(\.id)
@@ -530,7 +530,15 @@ extension AppStatusIntegrationTests {
         let shared = groups.addAtPosition(app("mail"), slot: 3, in: id)
         #expect(shared)
         #expect(groups.icons[0].members.filter { $0.occupies(3) }.count == 2)
-        #expect(groups.icons[0].panelMembers.map(\.id) == panel)
+        #expect(groups.icons[0].panelMembers.map(\.id) == panel + ["mail"])
+        groups.removePanelApp("chat", from: id)
+        #expect(groups.icons[0].panelMembers.map(\.id) == ["mail"])
+        #expect(groups.icons[0].members[0].occupies(3))
+        let data = try JSONEncoder().encode(groups)
+        let decoded = try #require(AppStatusConfiguration.decode(data))
+        #expect(decoded.icons[0].panelMembers.map(\.id) == ["mail"])
+        groups.addPanelApp(chat, to: id)
+        #expect(groups.icons[0].panelMembers.map(\.id) == ["mail", "chat"])
     }
 
     @Test func unreadColorFollowsOnlyConfirmedUnclearedMemberOnBothSurfaces() throws {

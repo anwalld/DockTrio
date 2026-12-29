@@ -21,6 +21,7 @@ struct IconInstancesSectionView: View {
     var peekPendingMenuBarInstanceID: () -> UUID? = { nil }
     var consumePendingMenuBarInstance: () -> UUID? = { nil }
     var initialSelection: IconInstanceRowID? = nil
+    var aggregationPreview: (() -> AnyView)?
     var onBack: (() -> Void)? = nil
 
     @Environment(\.settingsSearchReveal) private var revealRequest
@@ -60,6 +61,7 @@ struct IconInstancesSectionView: View {
         consumePendingMenuBarInstance: @escaping () -> UUID? = { nil },
         initialSelection: IconInstanceRowID? = nil,
         showPanel: Binding<Bool> = .constant(false),
+        aggregationPreview: (() -> AnyView)? = nil,
         onBack: (() -> Void)? = nil
     ) {
         self.store = store
@@ -72,6 +74,7 @@ struct IconInstancesSectionView: View {
         self.consumePendingMenuBarInstance = consumePendingMenuBarInstance
         self.initialSelection = initialSelection
         self._showPanel = showPanel
+        self.aggregationPreview = aggregationPreview
         self.onBack = onBack
         _listModel = StateObject(wrappedValue: IconInstancesListModel(
             store: store,
@@ -519,19 +522,25 @@ struct IconInstancesSectionView: View {
 
     private var editorColumn: some View {
         VStack(spacing: 0) {
-            StatusIconPreviewCard(
-                store: store,
-                statusStore: statusStore,
-                inputSourceController: inputSourceController,
-                isDarkBackground: $previewIsDark,
-                previewRingInstances: previewRingInstances,
-                selectedPreviewIconID: selectedPreviewIconID,
-                onSelectPreviewIcon: { id in
-                    commitEditorName()
-                    pendingRevealScroll = nil
-                    listModel.selectPreviewIcon(id: id)
+            Group {
+                if let aggregationPreview {
+                    aggregationPreview()
+                } else {
+                    StatusIconPreviewCard(
+                        store: store,
+                        statusStore: statusStore,
+                        inputSourceController: inputSourceController,
+                        isDarkBackground: $previewIsDark,
+                        previewRingInstances: previewRingInstances,
+                        selectedPreviewIconID: selectedPreviewIconID,
+                        onSelectPreviewIcon: { id in
+                            commitEditorName()
+                            pendingRevealScroll = nil
+                            listModel.selectPreviewIcon(id: id)
+                        }
+                    )
                 }
-            )
+            }
             .padding(.horizontal, SettingsMetrics.pageMargin)
             .padding(.top, SettingsMetrics.pageTopMargin)
             .padding(.bottom, SettingsMetrics.groupSpacing)

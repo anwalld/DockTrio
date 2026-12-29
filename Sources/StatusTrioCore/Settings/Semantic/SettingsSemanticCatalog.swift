@@ -128,6 +128,23 @@ enum SettingsSemanticCatalog {
 
     static let preferences: [SettingsPreferenceDescriptor] = [
         // ---- General ----
+        pref("general.updateChannel", "更新渠道", "general", .enumeration,
+             "手动和自动检查共用此选择。仅在本机保存，先行版可能不稳定。") { d in
+            d.uiPath = "设置 › 通用 › 更新 › 更新渠道"
+            d.options = [opt(UpdateChannel.stable.rawValue, "仅正式版"), opt(UpdateChannel.preview.rawValue, "先行版")]
+            d.defaultValue = s(UpdateChannel.stable.rawValue)
+            d.storageKey = UpdateChannel.defaultsKey
+            d.provider = "updater"
+            d.requires = []
+            d.conflictsWith = []
+            d.visibleWhen = .capability("distribution.direct")
+            d.availableWhen = .capability("distribution.direct")
+            d.constraints = []
+            d.onChange = []
+            d.accessPolicy = .uiOnly
+            d.performanceImpact = SettingsPerformanceImpact.none
+            d.requiresRestart = false
+        },
         pref("general.language", "语言", "general", .enumeration, "App 界面语言；由 Localization 管理，不通过 UserDefaults 存储。") { d in
             d.uiPath = "设置 › 通用 › 语言"
             d.optionsProvider = "localization.languages"

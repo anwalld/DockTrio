@@ -316,7 +316,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let contentSize = SettingsView.defaultContentSize(for: NSScreen.main?.visibleFrame)
-        let window = NSWindow(
+        let window = DockTrioSettingsWindow(
             contentRect: NSRect(origin: .zero, size: contentSize),
             // `.resizable` gives the green title-bar button its zoom/full-screen
             // behaviour and lets the user drag the edges. The content minimum is
@@ -417,4 +417,20 @@ extension Notification.Name {
     static let settingsSelectSection = Notification.Name(
         "StatusTrio.settingsSelectSection"
     )
+}
+
+/// Accessory mode has no application menu to route the standard quit command.
+final class DockTrioSettingsWindow: NSWindow {
+    static func matchesQuit(_ key: String?, modifiers: NSEvent.ModifierFlags) -> Bool {
+        key?.lowercased() == "q" && modifiers.intersection([.command, .option, .control, .shift]) == .command
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isKeyWindow, event.type == .keyDown,
+           Self.matchesQuit(event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
+            NSApp.terminate(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }

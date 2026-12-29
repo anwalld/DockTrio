@@ -295,6 +295,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "فتح إعدادات النظام";
 "settings.updates.title" = "التحديثات";
 "settings.updates.automatic" = "التحقق تلقائيًا من وجود تحديثات";
+"settings.updates.channel" = "قناة التحديث";
+"settings.updates.channelDescription" = "ينطبق هذا الاختيار أيضًا على التحقق التلقائي. قد تكون إصدارات المعاينة غير مستقرة.";
+"settings.updates.stable" = "الإصدارات المستقرة فقط";
+"settings.updates.preview" = "إصدارات المعاينة";
 "settings.updates.check" = "التحقق من وجود تحديثات…";
 "settings.updates.checkViaGitee" = "التحقق عبر Gitee";
 "settings.updates.giteeLaggingTitle" = "قد تتأخر مرآة Gitee";

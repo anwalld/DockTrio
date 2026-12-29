@@ -7,6 +7,12 @@ import SwiftUI
 final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = UpdaterManager()
 
+    @Published var updateChannel = UpdateChannel.load(from: .standard) {
+        didSet {
+            if updateChannel != oldValue { updateChannel.save(to: .standard) }
+        }
+    }
+    @Published private(set) var sessionInProgress = false
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var automaticallyChecksForUpdates = false
 
@@ -44,6 +50,8 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
     private override init() {
         super.init()
 
+        updater.publisher(for: \.sessionInProgress)
+            .assign(to: &$sessionInProgress)
         updater.publisher(for: \.canCheckForUpdates)
             .assign(to: &$canCheckForUpdates)
         updater.publisher(for: \.automaticallyChecksForUpdates)
@@ -75,11 +83,44 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
         #if DEBUG
         return
         #else
-        guard canCheckForUpdates, updateCycle.beginManual(preference: preference) else { return }
+        guard canCheckForUpdates else { return }
+        if sessionInProgress {
+            // Sparkle can bring an existing update window back to the front.
+            updater.checkForUpdates()
+            return
+        }
 
         manualUpdatePresentation?.begin()
+        guard let channel = chooseUpdateChannel(), canCheckForUpdates, !sessionInProgress,
+              updateCycle.beginManual(preference: preference) else {
+            manualUpdatePresentation?.end()
+            return
+        }
+        if updateChannel != channel { updateChannel = channel }
         updater.checkForUpdates()
         #endif
+    }
+
+    private func chooseUpdateChannel() -> UpdateChannel? {
+        let localization = Localization()
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = localization.string(.settingsUpdatesChannel)
+        alert.informativeText = localization.string(.settingsUpdatesChannelDescription)
+        let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+        picker.setAccessibilityLabel(alert.messageText)
+        let channels = UpdateChannel.allCases
+        for channel in channels {
+            picker.addItem(withTitle: localization.string(channel.titleKey))
+            if channel == updateChannel { picker.selectItem(at: picker.numberOfItems - 1) }
+        }
+        picker.sizeToFit()
+        alert.accessoryView = picker
+        alert.addButton(withTitle: localization.string(.settingsUpdatesCheck))
+        alert.addButton(withTitle: localization.string(.commonCancel))
+        guard alert.applyingStatusTrioAppearance(.persisted()).runModal() == .alertFirstButtonReturn,
+              channels.indices.contains(picker.indexOfSelectedItem) else { return nil }
+        return channels[picker.indexOfSelectedItem]
     }
 
     /// Defers only background (scheduled) checks while another app owns the
@@ -140,6 +181,10 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
         Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
     }
 
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        updateChannel.allowedChannels
+    }
+
     func feedURLString(for updater: SPUUpdater) -> String? {
         if !updateCycle.isActive {
             _ = updateCycle.beginAutomaticIfIdle()
@@ -149,7 +194,7 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
 
     func currentProxiedFeedURLString() -> String? {
         guard let directURLString = directFeedURLString() else { return nil }
-        return updateCycle.appcastURLString(from: directURLString)
+        return updateCycle.appcastURLString(from: updateChannel.feedURLString(from: directURLString))
     }
 
     @discardableResult

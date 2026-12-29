@@ -1,5 +1,5 @@
 {
-  "appVersion" : "0.1.1",
+  "appVersion" : "0.1.2",
   "preferences" : [
     {
       "accessPolicy" : {
@@ -1699,6 +1699,66 @@
       "title" : "菜单栏右键行为",
       "type" : "enumeration",
       "uiPath" : "设置 › 通用 › 菜单栏右键"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : false,
+        "externalRead" : false,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : false,
+        "uiAccessible" : true
+      },
+      "availableWhen" : {
+        "capability" : "distribution.direct",
+        "type" : "capability"
+      },
+      "category" : "general",
+      "conflictsWith" : [
+
+      ],
+      "constraints" : [
+
+      ],
+      "defaultValue" : "stable",
+      "description" : "手动和自动检查共用此选择。仅在本机保存，先行版可能不稳定。",
+      "id" : "general.updateChannel",
+      "onChange" : [
+
+      ],
+      "options" : [
+        {
+          "id" : "stable",
+          "title" : "仅正式版",
+          "value" : "stable"
+        },
+        {
+          "id" : "preview",
+          "title" : "先行版",
+          "value" : "preview"
+        }
+      ],
+      "performanceImpact" : {
+        "activation" : "none",
+        "resources" : [
+
+        ]
+      },
+      "provider" : "updater",
+      "requires" : [
+
+      ],
+      "requiresRestart" : false,
+      "storageKey" : "dockTrioUpdateChannel",
+      "title" : "更新渠道",
+      "type" : "enumeration",
+      "uiPath" : "设置 › 通用 › 更新 › 更新渠道",
+      "visibleWhen" : {
+        "capability" : "distribution.direct",
+        "type" : "capability"
+      }
     },
     {
       "accessPolicy" : {

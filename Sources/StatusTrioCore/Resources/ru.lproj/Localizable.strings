@@ -312,6 +312,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "Открыть Системные настройки";
 "settings.updates.title" = "Обновления";
 "settings.updates.automatic" = "Автоматически проверять обновления";
+"settings.updates.channel" = "Канал обновлений";
+"settings.updates.channelDescription" = "Этот выбор действует и при автоматической проверке. Предварительные версии могут работать нестабильно.";
+"settings.updates.stable" = "Только стабильные";
+"settings.updates.preview" = "Предварительные";
 "settings.updates.check" = "Проверить обновления…";
 "settings.updates.checkViaGitee" = "Проверить через Gitee";
 "settings.updates.giteeLaggingTitle" = "Зеркало Gitee может отставать";

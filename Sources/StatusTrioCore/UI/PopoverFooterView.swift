@@ -65,6 +65,12 @@ struct PopoverFooterView: View {
                 .lineLimit(1)
                 .fixedSize()
 
+            Button(localization.string(.menuQuit), action: quit)
+                .buttonStyle(.panelHover)
+                .keyboardShortcut("q", modifiers: .command)
+                .lineLimit(1)
+                .fixedSize()
+
             Menu {
                 Button(localization.string(.menuCheckForUpdates)) {
                     dismissPanel()
@@ -85,10 +91,6 @@ struct PopoverFooterView: View {
                     PopoverFooterPresentation.openMenuBarSettings()
                 }
 
-                Divider()
-
-                Button(localization.string(.menuQuit), action: quit)
-                    .keyboardShortcut("q", modifiers: .command)
             } label: {
                 PanelActionGlyph(systemName: "ellipsis.circle")
                     .accessibilityLabel(localization.string(.menuMore))

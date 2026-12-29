@@ -312,6 +312,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "システム設定を開く";
 "settings.updates.title" = "アップデート";
 "settings.updates.automatic" = "自動的にアップデートを確認";
+"settings.updates.channel" = "アップデートチャンネル";
+"settings.updates.channelDescription" = "自動確認にもこの設定を使用します。プレビュー版は動作が不安定な場合があります。";
+"settings.updates.stable" = "正式版のみ";
+"settings.updates.preview" = "プレビュー版";
 "settings.updates.check" = "アップデートを確認…";
 "settings.updates.checkViaGitee" = "Gitee 経由で確認";
 "settings.updates.giteeLaggingTitle" = "Gitee ミラーが古い可能性があります";

@@ -312,6 +312,10 @@
 "settings.battery.fullThresholdOpenSystemSettings" = "Open System Settings";
 "settings.updates.title" = "Updates";
 "settings.updates.automatic" = "Automatically check for updates";
+"settings.updates.channel" = "Update channel";
+"settings.updates.channelDescription" = "This choice also applies to automatic checks. Preview builds may be unstable.";
+"settings.updates.stable" = "Stable only";
+"settings.updates.preview" = "Preview";
 "settings.updates.check" = "Check for Updates…";
 "settings.updates.checkViaGitee" = "Check via Gitee";
 "settings.updates.giteeLaggingTitle" = "Gitee mirror may lag behind GitHub";

@@ -85,6 +85,8 @@ struct AppGroupsSettings: View {
     @State private var renaming: UUID?
     @State private var draftName = ""
     @State private var showCreateCardPicker = false
+    @State private var showAppTemplates = false
+    @State private var showSystemTemplates = false
     @State private var showMemberPicker = false
     @State private var showBadgePicker = false
     @State private var menuBarPreviewOrder: [String] = []
@@ -228,17 +230,17 @@ struct AppGroupsSettings: View {
                     inputSourceController: inputSourceController,
                     initialSelection: trioTarget,
                     showPanel: $editingPanel,
+                    aggregationPreview: { AnyView(pinnedMenuBarPreview) },
                     onBack: {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             selectedTrioTarget = nil
                         }
                     }
-                )
+                ).id(trioTarget)
             } else if let icon = selectedIcon, let slot = editingSlot, slot <= icon.pointCount {
                 SettingsPage { slotPage(icon, slot: slot) }
             } else if let icon = selectedIcon {
-                SettingsPage {
-                    pinnedMenuBarPreview
+                SettingsPage(pinnedHeader: { pinnedMenuBarPreview }) {
                     detailContent(for: icon)
                 }
                 .id(icon.id)
@@ -329,80 +331,47 @@ struct AppGroupsSettings: View {
     private var pinnedMenuBarPreview: some View {
         let appearance = MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkPreview) ?? .currentDrawing()
         let scale = displayScale
-        let fgColor: Color = isDarkPreview ? .white : .black
         let entries = orderedPreviewEntries
-
-        return VStack(spacing: 5) {
-            ZStack {
-                MenuBarPreviewBackdrop(isDarkBackground: isDarkPreview, cornerRadius: SettingsMetrics.cardCorner)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                    )
-
-                HStack(spacing: 12) {
-                    PreviewAppearanceToggle(
-                        isDarkBackground: isDarkPreviewBinding,
-                        localization: localization
-                    )
-
-                    Spacer(minLength: 8)
-
+        return VStack(spacing: 8) {
+            MenuBarPreviewBar(status: .placeholder, isDarkBackground: isDarkPreview, statusIconContent: {
+                AnyView(ViewThatFits(in: .horizontal) {
+                    previewIcons(entries, appearance: appearance, scale: scale).fixedSize()
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                                previewEntryTile(
-                                    entry: entry,
-                                    index: index,
-                                    total: entries.count,
-                                    appearance: appearance,
-                                    scale: scale,
-                                    fgColor: fgColor
-                                )
-                                .onDrag {
-                                    draggingPreviewKey = entry.storageKey
-                                    return NSItemProvider(object: entry.storageKey as NSString)
-                                }
-                                .onDrop(
-                                    of: [UTType.text],
-                                    delegate: PreviewDropDelegate(
-                                        targetKey: entry.storageKey,
-                                        currentKeys: { orderedPreviewEntries.map(\.storageKey) },
-                                        draggingKey: $draggingPreviewKey,
-                                        onCommit: { commitPreviewOrder($0) }
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                        previewIcons(entries, appearance: appearance, scale: scale)
+                    }.frame(height: 40)
+                })
+            }) {
+                PreviewAppearanceToggle(isDarkBackground: isDarkPreviewBinding, localization: localization)
             }
-            .frame(minHeight: 58)
+            Text(word("点击图标编辑，拖动或右键调整首页顺序",
+                      "Click to edit. Drag or right-click to reorder cards."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
 
-            if entries.count > 1 {
-                Text(
-                    localization.resolvedLanguage == .simplifiedChinese
-                        ? "总体预览 · 点击图标直接编辑，拖动或点 ‹ › 调整首页顺序"
-                        : "Unified preview · Click any icon to edit, drag or use ‹ › to reorder cards"
-                )
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+    private func previewIcons(_ entries: [MenuBarPreviewEntry], appearance: NSAppearance, scale: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                previewEntryTile(entry: entry, appearance: appearance, scale: scale)
+                    .contextMenu {
+                        Button(word("左移", "Move left")) { movePreviewEntry(entry.storageKey, delta: -1) }
+                            .disabled(index == 0)
+                        Button(word("右移", "Move right")) { movePreviewEntry(entry.storageKey, delta: 1) }
+                            .disabled(index + 1 == entries.count)
+                    }
+                    .onDrag {
+                        draggingPreviewKey = entry.storageKey
+                        return NSItemProvider(object: entry.storageKey as NSString)
+                    }
+                    .onDrop(of: [UTType.text], delegate: PreviewDropDelegate(
+                        targetKey: entry.storageKey, currentKeys: { orderedPreviewEntries.map(\.storageKey) },
+                        draggingKey: $draggingPreviewKey, onCommit: { commitPreviewOrder($0) }
+                    ))
             }
         }
     }
 
-    @ViewBuilder
-    private func previewEntryTile(
-        entry: MenuBarPreviewEntry,
-        index: Int,
-        total: Int,
-        appearance: NSAppearance,
-        scale: CGFloat,
-        fgColor: Color
-    ) -> some View {
+    private func previewEntryTile(entry: MenuBarPreviewEntry, appearance: NSAppearance, scale: CGFloat) -> some View {
         let isCurrent: Bool = {
             switch entry {
             case .main: return selectedTrioTarget == .main
@@ -451,72 +420,35 @@ struct AppGroupsSettings: View {
             return false
         }()
 
-        VStack(spacing: 3) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    switch entry {
-                    case .main:
-                        selectedIconID = nil
-                        selectedTrioTarget = .main
-                    case .ring(let instance):
-                        selectedIconID = nil
-                        selectedTrioTarget = .instance(instance.id)
-                    case .appGroup(let icon):
-                        selectedTrioTarget = nil
-                        selectedIconID = icon.id
-                    }
-                }
-            } label: {
-                VStack(spacing: 2) {
-                    if let image {
-                        Image(nsImage: image)
-                            .interpolation(.high)
-                            .opacity(dimmed ? 0.45 : 1.0)
-                    }
-                    Text(title)
-                        .font(.system(size: 9.5, weight: isCurrent ? .semibold : .regular, design: .monospaced))
-                        .foregroundStyle(fgColor.opacity(isCurrent ? 0.92 : 0.68))
-                        .lineLimit(1)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                switch entry {
+                case .main:
+                    selectedIconID = nil
+                    selectedTrioTarget = .main
+                case .ring(let instance):
+                    selectedIconID = nil
+                    selectedTrioTarget = .instance(instance.id)
+                case .appGroup(let icon):
+                    selectedTrioTarget = nil
+                    selectedIconID = icon.id
                 }
             }
-            .buttonStyle(.plain)
-
-            if total > 1 {
-                HStack(spacing: 6) {
-                    Button {
-                        movePreviewEntry(entry.storageKey, delta: -1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(fgColor.opacity(index > 0 ? 0.72 : 0.22))
-                            .frame(width: 14, height: 12)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(index == 0)
-
-                    Button {
-                        movePreviewEntry(entry.storageKey, delta: 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(fgColor.opacity(index < total - 1 ? 0.72 : 0.22))
-                            .frame(width: 14, height: 12)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(index == total - 1)
+        } label: {
+            Group {
+                if let image {
+                    Image(nsImage: image).interpolation(.high).opacity(dimmed ? 0.45 : 1)
+                } else {
+                    Image(systemName: "circle.dashed")
                 }
             }
+            .frame(minWidth: 28, minHeight: 32, maxHeight: 36)
+            .padding(.horizontal, 2)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isCurrent ? Color.accentColor.opacity(isDarkPreview ? 0.28 : 0.16) : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(isCurrent ? Color.accentColor.opacity(0.85) : Color.clear, lineWidth: 1)
-        )
+        .buttonStyle(.plain)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isCurrent ? Color.accentColor : .clear, lineWidth: 2))
+        .accessibilityLabel(title)
         .help(title)
     }
 
@@ -582,40 +514,7 @@ struct AppGroupsSettings: View {
         let systemVisible = store.appIconVisibility.showsMainIcon || (dock && config.dockID == nil)
         let columns = [GridItem(.adaptive(minimum: 300), spacing: 16)]
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(word("正在显示", "Visible")).font(.headline)
-                Spacer()
-                Menu {
-                    Button(word("空白图标", "Blank icon")) { create() }
-                    Button(localization.string(.collectionGroupSystem)) { createRingInstance() }
-                    Button(localization.string(.appGroupsTitle)) { showCreateCardPicker = true }
-                        .disabled(runtime.apps.isEmpty)
-                    Button(word("电池状态", "Battery")) { create(.battery, [.battery]) }
-                    Button(word("实时网速", "Network speed")) {
-                        var instance = MenuBarPreset.network.makeInstance()
-                        instance.name = localization.string(.menuBarPresetNetwork)
-                        instance.isEnabled = true
-                        store.updateMenuBarInstance(instance)
-                        openSettingsSection(.menuBarInstances)
-                    }
-                    .disabled(store.menuBarInstances.instances.count >= IconInstancesListModel.limit)
-                    Button(word("网络", "Network")) { create(.none, [.network]) }
-                    Button(word("硬件监控", "Hardware monitor")) { create(.none, [.hardwareMonitor]) }
-                } label: {
-                    Label(localization.string(.appGroupsNew), systemImage: "plus")
-                }
-                .fixedSize()
-                .popover(isPresented: $showCreateCardPicker) {
-                    AppStatusSearchablePickerPopover(
-                        targetIcon: nil, listOnly: $listOnly, store: store, runtime: runtime,
-                        placeholder: searchAppsPlaceholder, localization: localization
-                    ) { app, _ in
-                        showCreateCardPicker = false
-                        addOrMoveApp(app, to: nil, openCreatedDetail: true)
-                    }
-                }
-                .settingsRowAnchor("appGroups.new")
-            }
+            Text(word("正在显示", "Visible")).font(.headline)
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(orderedPreviewEntries) { entry in
                     switch entry {
@@ -623,6 +522,39 @@ struct AppGroupsSettings: View {
                     case .ring(let instance): ringInstanceOverviewCard(instance)
                     case .appGroup(let icon): groupCard(icon)
                     }
+                }
+                Button { showAppTemplates = true } label: {
+                    creationCard(word("新建应用聚合", "New app group"))
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showAppTemplates) {
+                    if showCreateCardPicker {
+                        AppStatusSearchablePickerPopover(
+                            targetIcon: nil, listOnly: $listOnly, store: store, runtime: runtime,
+                            placeholder: searchAppsPlaceholder, localization: localization
+                        ) { app, _ in
+                            showAppTemplates = false
+                            addOrMoveApp(app, to: nil, openCreatedDetail: true)
+                        }
+                    } else {
+                        VStack(spacing: 8) {
+                            Button(word("空白图标", "Blank icon")) {
+                                showAppTemplates = false
+                                create()
+                            }
+                            Button(localization.string(.appGroupsTitle)) { showCreateCardPicker = true }
+                                .disabled(runtime.apps.isEmpty)
+                        }.padding(12)
+                    }
+                }
+                .onChange(of: showAppTemplates) { if !$0 { showCreateCardPicker = false } }
+                .settingsRowAnchor("appGroups.new")
+                Button { showSystemTemplates = true } label: {
+                    creationCard(word("新建系统聚合", "New system group"))
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showSystemTemplates) {
+                    systemTemplates
                 }
             }
             ForEach(store.menuBarInstances.instances.filter { !$0.content.isRing && $0.isEnabled }) { instance in
@@ -641,6 +573,48 @@ struct AppGroupsSettings: View {
                 }
             }
         }
+    }
+
+    private var systemTemplates: some View {
+        VStack(spacing: 8) {
+            Button(localization.string(.collectionGroupSystem)) {
+                showSystemTemplates = false
+                createRingInstance()
+            }
+            .disabled(store.menuBarInstances.instances.count >= IconInstancesListModel.limit)
+            Button(word("电池状态", "Battery")) {
+                showSystemTemplates = false
+                create(.battery, [.battery])
+            }
+            Button(word("实时网速", "Network speed")) {
+                showSystemTemplates = false
+                var instance = MenuBarPreset.network.makeInstance()
+                instance.name = localization.string(.menuBarPresetNetwork)
+                instance.isEnabled = true
+                store.updateMenuBarInstance(instance)
+                openSettingsSection(.menuBarInstances)
+            }
+            .disabled(store.menuBarInstances.instances.count >= IconInstancesListModel.limit)
+            Button(word("网络", "Network")) {
+                showSystemTemplates = false
+                create(.none, [.network])
+            }
+            Button(word("硬件监控", "Hardware monitor")) {
+                showSystemTemplates = false
+                create(.none, [.hardwareMonitor])
+            }
+        }.padding(12)
+    }
+
+    private func creationCard(_ title: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "plus").font(.system(size: 48, weight: .thin))
+            Text(title).font(.headline)
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, minHeight: 260)
+        .overlay(RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner).strokeBorder(Color.primary.opacity(0.12)))
+        .contentShape(Rectangle())
     }
 
     private func textRow(_ instance: MenuBarInstance) -> some View {
@@ -1070,15 +1044,24 @@ struct AppGroupsSettings: View {
         }.pickerStyle(.segmented).labelsHidden()
 
         if editingPanel {
+            let listed = icon.panelMembers
+            let listedIDs = Set(listed.map(\.id))
             panelCustomizationSettings(icon)
             SettingsGroup {
                 SettingsRow(title: word("添加面板应用", "Add panel app")) {
                     searchableAddButton(targetIcon: icon, isPresented: $showMemberPicker)
                 }
-                ForEach(icon.panelMembers) { member in
+                ForEach(listed) { member in
                     SettingsRow(title: runtime.apps.first { $0.matches(member) }?.name ?? member.id) {
-                        Button(localization.string(.menuBarGroupsRemove)) {
+                        Button(member.isIconSource ? word("隐藏", "Hide") : localization.string(.menuBarGroupsRemove)) {
                             edit { $0.removePanelApp(member.id, from: icon.id) }
+                        }
+                    }
+                }
+                ForEach(icon.members.filter { $0.isIconSource && !listedIDs.contains($0.id) }) { member in
+                    SettingsRow(title: runtime.apps.first { $0.matches(member) }?.name ?? member.id) {
+                        Button(word("恢复显示", "Show again")) {
+                            edit { $0.addPanelApp(member, to: icon.id) }
                         }
                     }
                 }
@@ -1090,88 +1073,9 @@ struct AppGroupsSettings: View {
 
     @ViewBuilder
     private func designContent(_ icon: AppStatusIcon, output: AppStatusPresentation?, resolvedSize: CGFloat) -> some View {
-        SettingsGroup {
-            Picker(word("样式", "Style"), selection: Binding(
-                get: { icon.style }, set: { style in update(icon.id) { $0.style = style } }
-            )) {
-                Text(word("圆环", "Ring")).tag(AggregationStyle.ring)
-                Text(word("独立图标", "Icon")).tag(AggregationStyle.icon)
-                Text(word("纯文字", "Text")).tag(AggregationStyle.text)
-                Text(word("图标与文字", "Icon and text")).tag(AggregationStyle.iconAndText)
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity).padding(10)
-            if icon.style != .ring && icon.style != .icon {
-                SettingsHintRow(text: word("文字使用电量、音量或未读值。未选择时显示名称的前五个字。", "Text shows battery, volume or unread count, otherwise the first five characters of the name."))
-            }
-        }
-        if icon.style == .ring {
-            ringEditor(icon, output: output)
-                .settingsRowAnchor("appGroups.members")
-                .id("appGroups.members")
-        } else {
-            SettingsGroup("#\(icon.number) · \(localization.string(.menuBarEditorPreview))") {
-                HStack(spacing: 20) {
-                    AppGroupMagnifiedPreview(
-                        scene: output?.scene ?? fallbackScene(for: icon),
-                        isDark: isDarkPreview,
-                        select: { slot in selectedSlot = slot }
-                    )
-                    .frame(maxWidth: 176)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text(icon.displayName)
-                                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                            if store.showsDockIcon && store.appStatusGroups.dockID == icon.id {
-                                Text(localization.string(.settingsAppIconPlacementDock))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.teal.opacity(0.18)))
-                                    .foregroundStyle(.teal)
-                            }
-                            if output?.available == false {
-                                Text(localization.string(.appGroupsWaiting))
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.orange.opacity(0.18)))
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-
-                        Text("\(localization.string(.settingsIconSize)): \(Int(resolvedSize)) pt"
-                             + (icon.iconSize == nil ? " (\(localization.string(.collectionGroupSystem)))" : ""))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-
-                        Text(bottomCaption(icon, output, localization))
-                            .font(.callout)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if let output {
-                            ForEach(output.sections) { section in
-                                let names = section.rows.map(\.name).joined(separator: ", ")
-                                Text(slotName(section.id, localization) + " · " + names)
-                                    .font(.callout)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .help(names)
-                            }
-                        }
-
-                        if output?.hasActiveUnread == true {
-                            Button(localization.string(.appGroupsClear)) {
-                                runtime.clear(iconID: icon.id)
-                            }
-                            .controlSize(.small)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, SettingsMetrics.rowPaddingH)
-                .padding(.vertical, 14)
-            }
-
-        }
+        ringEditor(icon, output: output)
+            .settingsRowAnchor("appGroups.members")
+            .id("appGroups.members")
 
         // Appearance & Layout Group (Icon Size, Peripheral Points, Bottom Activity, Dock)
         SettingsGroup {
@@ -1236,12 +1140,10 @@ struct AppGroupsSettings: View {
 
             SettingsDivider()
 
-            if icon.style == .ring {
-                SettingsToggleRow(symbol: "circle", title: word("外圈", "Outer ring"),
-                    isOn: Binding(get: { icon.showsTrack }, set: { on in update(icon.id) { $0.showsTrack = on } }))
-                SettingsToggleRow(symbol: "circle.fill", title: localization.string(.menuBarEditorCenter),
-                    isOn: Binding(get: { icon.showsCenter }, set: { on in update(icon.id) { $0.showsCenter = on } }))
-            }
+            SettingsToggleRow(symbol: "circle", title: word("外圈", "Outer ring"),
+                isOn: Binding(get: { icon.showsTrack }, set: { on in update(icon.id) { $0.showsTrack = on } }))
+            SettingsToggleRow(symbol: "circle.fill", title: localization.string(.menuBarEditorCenter),
+                isOn: Binding(get: { icon.showsCenter }, set: { on in update(icon.id) { $0.showsCenter = on } }))
             SettingsRow(
                 "menubar.rectangle",
                 tint: .indigo,
@@ -1321,25 +1223,16 @@ struct AppGroupsSettings: View {
         if icon.showsUnreadBadge || icon.bottomSource == .unreadDots || icon.bottomSource == .unreadLength {
             badgeSources(icon)
         }
-        if icon.style != .ring {
-            slotOptions(icon, showPicker: true)
-        }
         scaleSettings(icon, output: output)
-        let listed = icon.members.filter { $0.displacedFrom != nil || (icon.style != .ring && $0.position != nil) }
-        if icon.style != .ring || !listed.isEmpty {
+        let listed = icon.members.filter { $0.displacedFrom != nil }
+        if !listed.isEmpty {
             SettingsGroup(localization.string(.menuBarGroupsMembers)) {
                 ForEach(listed) { member in
                     Button(runtime.apps.first { $0.matches(member) }?.name ?? member.id) {
                         openSlot(member.position ?? 0, app: member.id)
                     }.padding(8)
                 }
-                if icon.style != .ring {
-                    SettingsRow(title: localization.string(.menuBarEditorAdd)) {
-                        searchableAddButton(targetIcon: icon, isPresented: $showMemberPicker)
-                    }
-                }
             }
-            .id(icon.style == .ring ? "appGroups.unplaced" : "appGroups.members")
         }
     }
 
@@ -1360,7 +1253,7 @@ struct AppGroupsSettings: View {
         let scene = output?.scene ?? fallbackScene(for: icon)
         SettingsGroup {
             RingSlotCanvas(icon: icon, scene: scene, isDark: isDarkPreview, localization: localization,
-                           apps: runtime.apps, artwork: runtime.artwork) { slot in
+                           apps: runtime.apps) { slot in
                 let members = icon.members.filter { $0.occupies(slot) }
                 openSlot(slot, app: members.count == 1 ? members.first?.id : nil)
             } editBottom: {
@@ -1396,6 +1289,32 @@ struct AppGroupsSettings: View {
                 searchableAddButton(targetIcon: icon, isPresented: $showMemberPicker)
             }
         }
+        AppGroupMagnifiedPreview(scene: output?.scene ?? fallbackScene(for: icon), isDark: isDarkPreview)
+            .frame(maxWidth: .infinity)
+        // Let the system rows determine the shared height. The app list scrolls
+        // inside that proposal, including when longer labels make a row taller.
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+            GridRow {
+                Text(word("应用", "Apps")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                Text(word("或", "or")).font(.headline).hidden()
+                Text(word("系统与设备", "System & devices")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            GridRow(alignment: .center) {
+                SettingsGroup {
+                    AppStatusSearchablePickerPopover(
+                        targetIcon: icon, listOnly: $listOnly, store: store, runtime: runtime,
+                        placeholder: searchAppsPlaceholder, localization: localization,
+                        fixedPosition: slot, embedded: true
+                    ) { app, _ in
+                        addOrMoveApp(app, to: icon, requestedSlot: slot, openCreatedDetail: false)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .gridCellUnsizedAxes(.vertical)
+                Text(word("或", "or")).font(.headline).foregroundStyle(.secondary)
+                slotOptions(icon, showPicker: false).frame(maxWidth: .infinity)
+            }
+        }
         if members.count > 1 {
             SettingsGroup {
                 ForEach(members) { member in
@@ -1419,16 +1338,7 @@ struct AppGroupsSettings: View {
                     }
                 }
             }
-        } else if members.isEmpty {
-            AppStatusSearchablePickerPopover(
-                targetIcon: icon, listOnly: $listOnly, store: store, runtime: runtime,
-                placeholder: searchAppsPlaceholder, localization: localization, fixedPosition: slot
-            ) { app, _ in
-                addOrMoveApp(app, to: icon, requestedSlot: slot, openCreatedDetail: false)
-            }
-            .frame(maxWidth: .infinity)
         }
-        slotOptions(icon, showPicker: false)
     }
 
     private var badgePermission: some View {
@@ -1800,6 +1710,7 @@ private struct AppStatusSearchablePickerPopover: View {
     var panelOnly = false
     var badgeOnly = false
     var fixedPosition: Int? = nil
+    var embedded = false
     let onSelect: (DiscoveredApp, Int?) -> Void
     @State private var requestedSlot: Int?
 
@@ -1873,7 +1784,7 @@ private struct AppStatusSearchablePickerPopover: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 18))
                         .foregroundStyle(.tertiary)
-                    Text(localization.string(.settingsSearchNoResults))
+                    Text(aggregationText(localization, "未找到匹配的应用", "No matching apps"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -1940,7 +1851,7 @@ private struct AppStatusSearchablePickerPopover: View {
                 }
             }
         }
-        .frame(width: 336, height: 392)
+        .frame(width: embedded ? nil : 336, height: embedded ? nil : 392)
     }
 
     private var newIconPreviewImage: NSImage? {
@@ -2159,7 +2070,6 @@ private struct RingSlotCanvas: View {
     let isDark: Bool
     let localization: Localization
     let apps: [DiscoveredApp]
-    let artwork: [String: AppStatusArtwork]
     let select: (Int) -> Void
     let editBottom: () -> Void
     @Environment(\.displayScale) private var scale
@@ -2199,15 +2109,6 @@ private struct RingSlotCanvas: View {
         .background(MenuBarPreviewBackdrop(isDarkBackground: isDark, cornerRadius: SettingsMetrics.cardCorner))
     }
 
-    private func rim(_ slot: Int) -> Color {
-        if let ring = scene.aggregate {
-            if slot == 0, case let .statusDisc(color, _) = ring.center { return swiftUIColor(color) }
-            if slot > 0, ring.points.indices.contains(slot - 1),
-               case let .filled(color) = ring.points[slot - 1] { return swiftUIColor(color) }
-        }
-        return .primary.opacity(0.22)
-    }
-
     private func slotButton(_ slot: Int) -> some View {
         let members = icon.members.filter { $0.occupies(slot) }
         let names = members.map { member in apps.first { $0.matches(member) }?.name ?? member.id }
@@ -2221,20 +2122,9 @@ private struct RingSlotCanvas: View {
                 if labels.isEmpty {
                     Circle().fill(.regularMaterial)
                     Image(systemName: "plus").font(slot == 0 ? .title : .headline)
-                } else if let first = members.first, let art = artwork[first.id] {
-                    Image(decorative: art.image, scale: scale)
-                        .renderingMode(art.isTemplate ? .template : .original)
-                        .resizable().scaledToFit().padding(4)
-                        .background(.regularMaterial, in: Circle())
+                    Circle().strokeBorder(Color.primary.opacity(0.22), lineWidth: 1)
                 } else {
-                    Text(String(caption.prefix(2))).font(.caption.bold())
-                        .frame(width: size, height: size).background(.regularMaterial, in: Circle())
-                }
-                Circle().strokeBorder(rim(slot), lineWidth: labels.isEmpty ? 1 : 3)
-                if labels.count > 1 {
-                    Text(String(labels.count)).font(.caption2.bold()).foregroundStyle(.white)
-                        .padding(4).background(Color.accentColor, in: Circle())
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    Color.clear
                 }
             }
             .frame(width: size, height: size).contentShape(Circle())
