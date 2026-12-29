@@ -1143,7 +1143,7 @@ struct AppGroupsSettings: View {
                     }
 
                     Text("\(localization.string(.settingsIconSize)): \(Int(resolvedSize)) pt"
-                         + (icon.iconSize == nil ? " (\(localization.string(.menuBarGroupsFollowMainIcon)))" : ""))
+                         + (icon.iconSize == nil ? " (\(localization.string(.collectionGroupSystem)))" : ""))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
 
@@ -1191,7 +1191,7 @@ struct AppGroupsSettings: View {
                             }
                         }
                     )) {
-                        Text(localization.string(.menuBarGroupsFollowMainIcon)).tag(false)
+                        Text(localization.string(.collectionGroupSystem)).tag(false)
                         Text(localization.string(.collectionPresetCustom)).tag(true)
                     }
                     .labelsHidden()
