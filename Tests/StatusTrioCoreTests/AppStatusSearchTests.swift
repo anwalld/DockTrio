@@ -3,6 +3,25 @@ import XCTest
 
 @MainActor
 final class AppStatusSearchTests: XCTestCase {
+    func testPreviewIncludesDockOnlyTargetsOnceAndExcludesHiddenIcons() throws {
+        var config = AppStatusConfiguration()
+        let id = try XCTUnwrap(config.createIcon())
+        config.createIcon()
+        config.icons[1].showsInMenuBar = false
+        func entries(main: Bool, dock: Bool) -> [String] {
+            AppGroupsSettings.previewEntries(config: config, rings: [], showsMain: main, dock: dock).map(\.id)
+        }
+        config.dockID = id
+        let key = "group:\(id.uuidString)"
+        XCTAssertEqual(entries(main: false, dock: true), [key])
+        config.icons[0].showsInMenuBar = false
+        XCTAssertEqual(entries(main: false, dock: true), [key])
+        XCTAssertEqual(entries(main: true, dock: false), ["main"])
+        config.dockID = nil
+        XCTAssertEqual(entries(main: false, dock: true), ["main"])
+        XCTAssertEqual(entries(main: true, dock: true), ["main"])
+    }
+
     func testSearchAcrossLanguages() throws {
         for language in ["en", "zh-Hans"] {
             let suite = "AppStatusSearchTests.\(UUID().uuidString)"

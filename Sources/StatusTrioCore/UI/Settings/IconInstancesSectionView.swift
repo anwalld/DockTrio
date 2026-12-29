@@ -28,7 +28,7 @@ struct IconInstancesSectionView: View {
     @StateObject private var listModel: IconInstancesListModel
     @StateObject private var mainEditor: IconEditorContextBox
     @State private var instanceEditor: IconEditorContextBox?
-    @State private var showPanel = false
+    @Binding private var showPanel: Bool
     @State private var segment: IconEditorSegment = .appearance
     /// The concrete row a sidebar-search result wants to scroll to. Kept
     /// separate from `segment` because switching to the main icon's ring page
@@ -59,6 +59,7 @@ struct IconInstancesSectionView: View {
         peekPendingMenuBarInstanceID: @escaping () -> UUID? = { nil },
         consumePendingMenuBarInstance: @escaping () -> UUID? = { nil },
         initialSelection: IconInstanceRowID? = nil,
+        showPanel: Binding<Bool> = .constant(false),
         onBack: (() -> Void)? = nil
     ) {
         self.store = store
@@ -70,6 +71,7 @@ struct IconInstancesSectionView: View {
         self.peekPendingMenuBarInstanceID = peekPendingMenuBarInstanceID
         self.consumePendingMenuBarInstance = consumePendingMenuBarInstance
         self.initialSelection = initialSelection
+        self._showPanel = showPanel
         self.onBack = onBack
         _listModel = StateObject(wrappedValue: IconInstancesListModel(
             store: store,
@@ -488,7 +490,7 @@ struct IconInstancesSectionView: View {
                 for: instance, localization: localization
             )
         }
-        return L(.settingsAppIconMainIcon)
+        return L(onBack == nil ? .settingsAppIconMainIcon : .collectionGroupSystem)
     }
 
     private var selectionBinding: Binding<IconInstanceRowID?> {

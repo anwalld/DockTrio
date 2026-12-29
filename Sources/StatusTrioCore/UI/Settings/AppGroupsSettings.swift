@@ -140,7 +140,7 @@ struct AppGroupsSettings: View {
         store.menuBarInstances.instances.filter { $0.content.isRing }
     }
 
-    private enum MenuBarPreviewEntry: Identifiable {
+    enum MenuBarPreviewEntry: Identifiable {
         case main
         case ring(MenuBarInstance)
         case appGroup(AppStatusIcon)
@@ -157,9 +157,8 @@ struct AppGroupsSettings: View {
     }
 
     private var orderedPreviewEntries: [MenuBarPreviewEntry] {
-        let enabledRings = ringInstances.filter(\.isEnabled).map(MenuBarPreviewEntry.ring)
-        let groups = store.appStatusGroups.icons.filter(\.showsInMenuBar).map(MenuBarPreviewEntry.appGroup)
-        let all: [MenuBarPreviewEntry] = enabledRings + groups + (store.appIconVisibility.showsMainIcon ? [.main] : [])
+        let all = Self.previewEntries(config: store.appStatusGroups, rings: ringInstances,
+                                      showsMain: store.appIconVisibility.showsMainIcon, dock: store.showsDockIcon)
         let saved = menuBarPreviewOrder.isEmpty
             ? StatusItemPlacement.loadPreviewOrder(defaults: store.defaults)
             : menuBarPreviewOrder
@@ -170,6 +169,16 @@ struct AppGroupsSettings: View {
             let rRank = orderIndex[rhs.element.storageKey] ?? (saved.count + rhs.offset)
             return lRank < rRank
         }.map(\.element)
+    }
+
+    static func previewEntries(config: AppStatusConfiguration, rings: [MenuBarInstance],
+                               showsMain: Bool, dock: Bool) -> [MenuBarPreviewEntry] {
+        var entries = rings.filter(\.isEnabled).map(MenuBarPreviewEntry.ring)
+        for icon in config.icons where config.isDisplayed(icon, dock: dock) {
+            entries.append(.appGroup(icon))
+        }
+        if showsMain || (dock && config.dockID == nil) { entries.append(.main) }
+        return entries
     }
 
     private func commitPreviewOrder(_ keys: [String]) {
@@ -227,6 +236,7 @@ struct AppGroupsSettings: View {
                     onShowIconGuide: onShowIconGuide,
                     inputSourceController: inputSourceController,
                     initialSelection: trioTarget,
+                    showPanel: $editingPanel,
                     onBack: {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             selectedTrioTarget = nil
@@ -301,6 +311,7 @@ struct AppGroupsSettings: View {
         }
         let anchor = Self.revealAnchor(target, hasIcons: !store.appStatusGroups.icons.isEmpty)
         if ["appGroups.new", "appGroups.clear", "appGroups.dock"].contains(anchor) {
+            selectedTrioTarget = nil
             selectedIconID = nil
         } else if selectedIcon == nil {
             selectedIconID = store.appStatusGroups.icons.first?.id
@@ -405,7 +416,7 @@ struct AppGroupsSettings: View {
         let title: String = {
             switch entry {
             case .main:
-                return "\(localization.string(.menuBarGroupsMainIcon)) · \(Int(store.iconSize.rounded()))pt"
+                return "\(localization.string(.collectionGroupSystem)) · \(Int(store.iconSize.rounded()))pt"
             case .ring(let instance):
                 let name = MenuBarInstanceNaming.displayName(for: instance, localization: localization)
                 let pt = Int((instance.content.ring?.appearance?.iconSize ?? store.iconSize).rounded())
@@ -578,7 +589,7 @@ struct AppGroupsSettings: View {
                 Spacer()
                 Menu {
                     Button(word("空白图标", "Blank icon")) { create() }
-                    Button(word("系统状态", "System status")) { createRingInstance() }
+                    Button(localization.string(.collectionGroupSystem)) { createRingInstance() }
                     Button(localization.string(.appGroupsTitle)) { showCreateCardPicker = true }
                         .disabled(runtime.apps.isEmpty)
                     Button(word("电池状态", "Battery")) { create(.battery, [.battery]) }
@@ -615,12 +626,6 @@ struct AppGroupsSettings: View {
                     case .appGroup(let icon): groupCard(icon)
                     }
                 }
-                if dock {
-                    if config.dockID == nil && !store.appIconVisibility.showsMainIcon { systemCard }
-                    if let target = config.icons.first(where: { $0.id == config.dockID && !$0.showsInMenuBar }) {
-                        groupCard(target)
-                    }
-                }
             }
             ForEach(store.menuBarInstances.instances.filter { !$0.content.isRing && $0.isEnabled }) { instance in
                 textRow(instance)
@@ -647,7 +652,7 @@ struct AppGroupsSettings: View {
                 var next = instance
                 next.isEnabled = enabled
                 store.updateMenuBarInstance(next)
-            })).labelsHidden().accessibilityLabel(localization.string(.settingsAppIconShowInMenuBar))
+            })).labelsHidden().accessibilityLabel(localization.string(.menuBarEditorShowInMenuBar))
         }
     }
 
@@ -662,7 +667,11 @@ struct AppGroupsSettings: View {
         mainIconOverviewCard
             .overlay(alignment: .topTrailing) {
                 Menu {
-                    Button(localization.string(.settingsTabPanel)) { openSettingsSection(.popover) }
+                    Button(localization.string(.settingsTabPanel)) {
+                        selectedIconID = nil
+                        editingPanel = true
+                        selectedTrioTarget = .main
+                    }
                     placement(nil)
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).fixedSize().padding(12)
@@ -693,7 +702,7 @@ struct AppGroupsSettings: View {
         let lastBar = !store.showsDockIcon && inBar &&
             (config.icons.filter(\.showsInMenuBar).count + (store.appIconVisibility.showsMainIcon ? 1 : 0) == 1)
         let lastDock = inDock && !config.hasEntry(dock: false)
-        Toggle(localization.string(.settingsAppIconShowInMenuBar), isOn: Binding(get: { inBar }, set: { value in
+        Toggle(localization.string(.menuBarEditorShowInMenuBar), isOn: Binding(get: { inBar }, set: { value in
             if let icon { update(icon.id) { $0.showsInMenuBar = value } }
             else { edit { $0.hidesSystemIcon = !value } }
         })).disabled(lastBar)
@@ -747,8 +756,8 @@ struct AppGroupsSettings: View {
         Divider()
         Button(localization.string(.appGroupsClear)) { runtime.clear(iconID: icon.id) }
         Button(localization.string(.appGroupsClearAll)) { runtime.clear() }
-        Button(localization.string(.menuBarGroupsDelete), role: .destructive) {
-            confirm(.menuBarGroupsDelete, message: icon.displayName) { $0.remove(iconID: icon.id) }
+        Button(localization.string(.menuBarEditorRemoveIcon), role: .destructive) {
+            confirm(.menuBarEditorRemoveIcon, message: icon.displayName) { $0.remove(iconID: icon.id) }
         }.disabled(!store.appStatusGroups.canRemove(icon.id, dock: store.showsDockIcon))
     }
 
@@ -787,12 +796,12 @@ struct AppGroupsSettings: View {
 
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text(word("系统状态", "System status"))
+                Text(localization.string(.collectionGroupSystem))
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(.primary)
 
                 if isDockTarget {
-                    Text(localization.string(.settingsTabDock))
+                    Text(localization.string(.settingsAppIconPlacementDock))
                         .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
@@ -857,7 +866,7 @@ struct AppGroupsSettings: View {
                 selectedTrioTarget = .main
             }
         }
-        .accessibilityLabel(localization.string(.menuBarGroupsMainIcon))
+        .accessibilityLabel(localization.string(.collectionGroupSystem))
     }
 
     private func ringInstanceOverviewCard(_ instance: MenuBarInstance) -> some View {
@@ -1090,7 +1099,7 @@ struct AppGroupsSettings: View {
                 Text(word("独立图标", "Icon")).tag(AggregationStyle.icon)
                 Text(word("纯文字", "Text")).tag(AggregationStyle.text)
                 Text(word("图标与文字", "Icon and text")).tag(AggregationStyle.iconAndText)
-            }.pickerStyle(.segmented).padding(10)
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity).padding(10)
             if icon.style == .ring {
                 SettingsToggleRow(symbol: "circle", title: word("外圈", "Outer ring"),
                     isOn: Binding(get: { icon.showsTrack }, set: { on in update(icon.id) { $0.showsTrack = on } }))
@@ -1115,7 +1124,7 @@ struct AppGroupsSettings: View {
                         Text(icon.displayName)
                             .font(.system(size: 16, weight: .bold, design: .monospaced))
                         if store.showsDockIcon && store.appStatusGroups.dockID == icon.id {
-                            Text(localization.string(.settingsTabDock))
+                            Text(localization.string(.settingsAppIconPlacementDock))
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
@@ -1915,7 +1924,7 @@ private struct AppGroupOverviewCard: View {
                         .foregroundStyle(.primary)
 
                     if isDockTarget {
-                        Text(localization.string(.settingsTabDock))
+                        Text(localization.string(.settingsAppIconPlacementDock))
                             .font(.system(size: 10, weight: .semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)

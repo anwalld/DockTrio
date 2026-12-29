@@ -532,7 +532,7 @@ final class AppStatusMenu: NSObject {
                                       action: #selector(openSettings), keyEquivalent: "")
             manage.target = self
             menu.addItem(.separator())
-            let remove = menu.addItem(withTitle: text.string(.menuBarGroupsDelete) + " #\(icon.number)…",
+            let remove = menu.addItem(withTitle: text.string(.menuBarEditorRemoveIcon) + " #\(icon.number)…",
                                      action: #selector(confirmRemoval(_:)), keyEquivalent: "")
             remove.target = self
             remove.representedObject = id
@@ -574,9 +574,9 @@ final class AppStatusMenu: NSObject {
         guard let id = sender.representedObject as? UUID,
               let icon = store.appStatusGroups.icons.first(where: { $0.id == id }) else { return }
         let alert = NSAlert()
-        alert.messageText = text.string(.menuBarGroupsDelete) + " #\(icon.number)?"
+        alert.messageText = text.string(.menuBarEditorRemoveIcon) + " #\(icon.number)?"
         alert.addButton(withTitle: text.string(.settingsTransferCancel))
-        alert.addButton(withTitle: text.string(.menuBarGroupsDelete))
+        alert.addButton(withTitle: text.string(.menuBarEditorRemoveIcon))
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         var config = store.appStatusGroups
         guard config.icons.contains(icon), config.canRemove(id, dock: store.showsDockIcon) else { return }
