@@ -348,6 +348,19 @@ struct AppStatusConfiguration: Codable, Equatable, Sendable {
     }
 
     /// Each icon owns its own design. Only moving an existing position within it needs confirmation.
+    /// Selecting an app at another point must not move it away from its existing points.
+    mutating func addAtPosition(_ app: DiscoveredApp, slot: Int, in iconID: UUID) -> Bool {
+        guard let i = icons.firstIndex(where: { $0.id == iconID }),
+              (0...icons[i].pointCount).contains(slot) else { return false }
+        if let j = icons[i].members.firstIndex(where: { $0.id == app.id && $0.position != nil }) {
+            let member = icons[i].members[j]
+            guard app.matches(member), !member.occupies(slot) else { return false }
+            icons[i].members[j].additionalPositions = (member.additionalPositions ?? []).union([slot])
+            return true
+        }
+        return bind(.init(id: app.id, team: app.team, position: slot), to: iconID, supported: app.signals)
+    }
+
     @discardableResult
     mutating func bind(_ candidate: AppStatusMember, to destination: UUID?, confirmed: Bool = false,
                        supported: Set<AppSignal> = [.running]) -> Bool {

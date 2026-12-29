@@ -297,24 +297,14 @@ final class SettingsSearchIndexTests: XCTestCase {
 
     func testMultiTokenQueryFindsMetricColourRow() throws {
         let zh = try makeLocalization(["zh-Hans"])
-        let matches = results("cpu 温度", zh)
-        XCTAssertTrue(
-            matches.contains {
-                $0.section == .colors && $0.entry?.title == .hardwareMonitorTemperature
-            },
-            "搜索“cpu 温度”应命中颜色页的 CPU 温度颜色行"
-        )
-        XCTAssertTrue(
-            matches.contains {
+        for query in ["cpu 温度", "cpu 温度 颜色"] {
+            let matches = results(query, zh)
+            XCTAssertFalse(matches.contains { $0.section == .colors && $0.entry?.title == .hardwareMonitorTemperature })
+            XCTAssertTrue(matches.contains {
                 $0.section == .monitor && $0.entry?.title == .hardwareMonitorTemperature
-            },
-            "也应命中监控页的 CPU 温度颜色行"
-        )
-        XCTAssertTrue(
-            results("cpu 温度 颜色", zh).contains {
-                $0.section == .colors && $0.entry?.title == .hardwareMonitorTemperature
-            }
-        )
+                    && $0.entry?.reveal == "monitor.group.color"
+            })
+        }
     }
 
     func testMetricQueryFindsEveryMetricSelector() throws {

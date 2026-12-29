@@ -771,7 +771,7 @@ struct AppStatusMemberGlyph: View {
 
     private var tint: Color {
         guard let row, row.member.position != nil, row.dominant.condition != .unknown else { return .primary }
-        let value = row.member.color(for: row.dominant.condition)
+        let value = row.displayColor(for: row.dominant.condition)
         return value.isPrimaryAdaptive ? .primary
             : Color(red: value.red, green: value.green, blue: value.blue, opacity: value.alpha)
     }

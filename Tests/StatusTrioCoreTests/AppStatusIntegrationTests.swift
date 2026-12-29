@@ -508,6 +508,65 @@ private actor ControlledTunnelReader: MihomoTunnelReading {
 }
 
 extension AppStatusIntegrationTests {
+    @Test func addingAtRingPointReusesMemberWithoutChangingOtherPointsOrPanel() throws {
+        var groups = config("chat")
+        let id = groups.icons[0].id
+        let panel = groups.icons[0].panelMembers.map(\.id)
+        groups.icons[0].members[0].colors["active"] = .white
+        let reused = groups.addAtPosition(app("chat"), slot: 3, in: id)
+        #expect(reused)
+        #expect(groups.icons[0].members.count == 1)
+        let chat = groups.icons[0].members[0]
+        #expect(chat.occupies(0) && chat.occupies(3))
+        #expect(chat.color(for: .active) == .white)
+        let saved = groups
+        let duplicate = groups.addAtPosition(app("chat"), slot: 3, in: id)
+        #expect(!duplicate)
+        let wrongTeam = groups.addAtPosition(app("chat", team: "OTHER"), slot: 1, in: id)
+        #expect(!wrongTeam)
+        let invalidSlot = groups.addAtPosition(app("chat"), slot: 5, in: id)
+        #expect(!invalidSlot)
+        #expect(groups == saved)
+        let shared = groups.addAtPosition(app("mail"), slot: 3, in: id)
+        #expect(shared)
+        #expect(groups.icons[0].members.filter { $0.occupies(3) }.count == 2)
+        #expect(groups.icons[0].panelMembers.map(\.id) == panel)
+    }
+
+    @Test func unreadColorFollowsOnlyConfirmedUnclearedMemberOnBothSurfaces() throws {
+        let name = "AppStatus.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let runtime = AppStatusRuntime(defaults: defaults)
+        defer { runtime.stop() }
+        let chat = app("chat")
+        var groups = config(chat.id)
+        groups.icons[0].members[0].signals.insert(.messages)
+        groups.icons[0].members[0].additionalPositions = [1]
+        groups.icons[0].members[0].colors["attention"] = .white
+        runtime.apply(groups)
+        runtime.updateApplications([chat], running: [chat.url])
+        func check(_ color: IconRGBA) {
+            let scene = runtime.presentations.first?.scene
+            #expect(runtime.dockScene == scene)
+            #expect(scene?.aggregate?.center == .statusDisc(color: color, symbolName: nil))
+            #expect(scene?.aggregate?.points.first == .filled(color: color))
+        }
+        for evidence in [AppUnreadEvidence.verifiedCount(0), .unknown(reason: .permissionRequired)] {
+            runtime.updateUnread(evidence, for: chat.id)
+            check(AppCondition.active.color)
+        }
+        runtime.updateUnread(.unreadUnknownCount, for: chat.id)
+        check(.white)
+        runtime.updateUnread(.verifiedCount(2), for: chat.id)
+        check(.white)
+        runtime.clear(iconID: groups.icons[0].id, app: chat.id)
+        check(AppCondition.active.color)
+        groups.icons[0].members[0].signals = [.running]
+        runtime.apply(groups)
+        check(AppCondition.active.color)
+    }
+
     @Test func sharedAppClearDoesNotLeakAcrossOtherSources() throws {
         let name = "AppStatus.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))

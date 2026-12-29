@@ -58,6 +58,18 @@ struct AppStatusRow: Equatable, Identifiable, Sendable {
     var id: String { member.id }
     var name: String { app?.name ?? id }
     var observationSignals: [AppSignal] { member.observationSignals }
+    /// A badge changes the winning app's color, never the order of shared slots or task results.
+    func displayColor(for state: AppCondition) -> IconRGBA {
+        if state == .active || state == .stopped, member.readsBadge,
+           let unread, unread.countsTowardBadge, !unread.isClearedLocally {
+            switch unread.evidence {
+            case .verifiedCount(1...), .unreadUnknownCount: return member.color(for: .attention)
+            default: break
+            }
+        }
+        return member.color(for: state)
+    }
+
     var dominant: AppObservation {
         (observations + results.map(\.observation)).reduce(.unknown) { best, next in
             // A verified tunnel is more specific than this same app's process state.
@@ -156,7 +168,7 @@ extension IconPresentationMapper {
             }
             guard let selected else { return nil }
             let state = selected.dominant.condition
-            return (state, selected.member.color(for: state))
+            return (state, selected.displayColor(for: state))
         }
         let center: AggregateCenterVisual
         if let (state, color) = winner(0) {

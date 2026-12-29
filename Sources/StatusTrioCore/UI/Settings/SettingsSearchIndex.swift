@@ -358,7 +358,6 @@ enum SettingsSearchIndex {
         .init(.colors, .settingsBatteryGroupColors, reveal: "battery.group.colors", isGroup: true),
         .init(.colors, .settingsTabBluetooth, reveal: "colors.group.bluetooth", isGroup: true),
         .init(.colors, .settingsColorsGroupAirPods, reveal: "colors.group.airPods", isGroup: true),
-        .init(.colors, .settingsTabMonitor, reveal: "colors.group.monitor", isGroup: true),
         .init(.colors, .settingsTabPanel, reveal: "colors.group.panel", isGroup: true),
         .init(.collection, .collectionRowUIRefresh, reveal: "collection.group.interface"),
         .init(.collection, .collectionGroupPresets, reveal: "collection.group.presets", isGroup: true),
@@ -425,16 +424,13 @@ enum SettingsSearchIndex {
         return result
     }()
 
-    /// One colour-well row per editable hardware metric, on both the System
-    /// Monitor page and the unified Colors page. Both use the same
-    /// `HardwareMonitorColorGroup` view, so the result scrolls to that group.
+    /// Metric colors are only editable on the monitoring page.
     private static let colorMetricEntries: [Entry] = {
         let metrics: [HardwareMonitorMetric] =
             [.cpuUsage, .cpuTemperature, .gpuUsage, .gpuTemperature]
             + HardwareMonitorMetric.colorEditableArcMetrics
         let anchors: [(SettingsView.Section, String)] = [
             (.monitor, "monitor.group.color"),
-            (.colors, "colors.group.monitor"),
         ]
         var result: [Entry] = []
         for (section, reveal) in anchors {

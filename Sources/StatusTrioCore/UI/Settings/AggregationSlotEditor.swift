@@ -4,6 +4,7 @@ struct AggregationSlotEditor: View {
     let icon: AppStatusIcon
     let localization: Localization
     @Binding var selectedSlot: Int
+    var showsPositionPicker = true
     let save: (AppStatusIcon) -> Void
 
     private func title(_ metric: AggregationMetric) -> String {
@@ -14,13 +15,15 @@ struct AggregationSlotEditor: View {
         let slot = min(selectedSlot, icon.pointCount)
         let enabled = icon.metrics[slot] ?? []
         SettingsGroup {
-            Picker("", selection: $selectedSlot) {
-                Text(localization.string(.menuBarEditorCenter)).tag(0)
-                ForEach(0..<icon.pointCount, id: \.self) { i in
-                    Text("● \(i + 1)").tag(i + 1)
-                }
-            }.pickerStyle(.segmented).labelsHidden().padding(10)
+            if showsPositionPicker {
+                Picker("", selection: $selectedSlot) {
+                    Text(localization.string(.menuBarEditorCenter)).tag(0)
+                    ForEach(0..<icon.pointCount, id: \.self) { i in
+                        Text("● \(i + 1)").tag(i + 1)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().padding(10)
 
+            }
             SettingsRow("desktopcomputer", title: aggregationText(localization, "系统与设备", "System & devices"),
                         subtitle: AggregationMetric.allCases.filter { enabled.contains($0) }.map { title($0) }.joined(separator: " · ")) {
                 Menu(localization.string(.menuBarEditorAdd)) {
