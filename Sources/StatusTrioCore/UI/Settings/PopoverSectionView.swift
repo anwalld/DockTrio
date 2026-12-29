@@ -4,14 +4,19 @@ import SwiftUI
 struct PopoverSectionView: View {
     @ObservedObject var store: SettingsStore
     let statusStore: SystemStatusStore
+    var embedded = false
     @EnvironmentObject private var localization: Localization
 
     var body: some View {
-        SettingsPage { groups }
+        if embedded {
+            groups
+        } else {
+            SettingsPage { groups }
+        }
     }
 
     @ViewBuilder
-    var groups: some View {
+    private var groups: some View {
         backgroundStyleGroup
         openAnimationGroup
         popupOrderGroup

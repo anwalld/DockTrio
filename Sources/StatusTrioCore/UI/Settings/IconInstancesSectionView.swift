@@ -607,7 +607,7 @@ struct IconInstancesSectionView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
                         if selectedIsMain && showPanel {
-                            PopoverSectionView(store: store, statusStore: statusStore).groups
+                            PopoverSectionView(store: store, statusStore: statusStore, embedded: true)
                         } else {
                             editorContent
                         }

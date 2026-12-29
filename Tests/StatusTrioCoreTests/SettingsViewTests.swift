@@ -173,6 +173,11 @@ final class SettingsViewTests: XCTestCase {
                 statusStore: statusStore,
                 previewIsDark: isDark
             ))),
+            ("systemIconPanel", AnyView(IconInstancesSectionView(
+                store: store, statusStore: statusStore, localization: localization,
+                previewIsDark: isDark, onShowIconGuide: {}, initialSelection: .main,
+                showPanel: .constant(true), onBack: {}
+            ))),
             ("popover", AnyView(PopoverSectionView(
                 store: store,
                 statusStore: statusStore
