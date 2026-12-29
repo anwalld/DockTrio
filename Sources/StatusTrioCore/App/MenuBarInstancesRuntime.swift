@@ -333,11 +333,11 @@ final class MenuBarInstancesRuntime: NSObject {
         super.init()
     }
 
-    /// `statusBar` and `seedPresets` are injected only so runtime tests can use
-    /// an in-memory bar and skip the built-in presets; the app passes nothing.
+    /// DockTrio starts with the main icon and any saved instances. Creating
+    /// legacy text and ring presets requires an explicit opt-in.
     func start(
         statusBar: MenuBarStatusBarProviding = SystemStatusBar(),
-        seedPresets: Bool = true
+        seedPresets: Bool = false
     ) {
         // The default group uses the original main-icon status item. There is
         // no second standalone main item to hide or race with AppKit autosave.
@@ -1497,8 +1497,7 @@ final class MenuBarInstancesRuntime: NSObject {
     }
 
     private func instanceIsVisibleByKind(_ instance: MenuBarInstance) -> Bool {
-        guard instance.isDockTrioSupportedRing else { return false }
-        return iconInstancesVisible
+        instance.content.isRing ? iconInstancesVisible : textInstancesVisible
     }
 
     /// Whether the main icon may draw in the menu bar. The controller receives

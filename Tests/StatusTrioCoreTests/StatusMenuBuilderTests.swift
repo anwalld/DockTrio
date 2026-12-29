@@ -17,10 +17,10 @@ final class StatusMenuBuilderTests: XCTestCase {
         let quitItem = menu.items[3]
 
         XCTAssertEqual(menu.items.map(\.title), [
-            "Status Trio 1.0.0",
+            "DockTrio 1.0.0",
             "设置…",
             "",
-            "退出 Status Trio"
+            "退出 DockTrio"
         ])
         XCTAssertFalse(versionItem.isEnabled)
         XCTAssertFalse(settingsItem.isEnabled)
@@ -42,10 +42,10 @@ final class StatusMenuBuilderTests: XCTestCase {
         )
 
         XCTAssertEqual(menu.items.map(\.title), [
-            "Status Trio 1.0.0",
+            "DockTrio 1.0.0",
             "Einstellungen…",
             "",
-            "Status Trio beenden"
+            "DockTrio beenden"
         ])
     }
 

@@ -43,11 +43,15 @@ struct AppStatusDockBadgeReaderTests {
         #expect(summary.memberDetails.first?.evidence == .verifiedCount(.max))
     }
 
-    @MainActor @Test func demandChangesCancelLateReadsAndRestartDeduplication() async throws {
+    @MainActor @Test(.timeLimit(.minutes(1))) func demandChangesCancelLateReadsAndRestartDeduplication() async throws {
         let samples = OSAllocatedUnfairLock(initialState: 0)
+        // Synchronize on actual reader and delivery events. Concurrent rendering
+        // tests can keep MainActor busy across multiple polling intervals.
+        let events = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let releaseOldRead = DispatchSemaphore(value: 0)
         let monitor = AppStatusDockBadgeMonitor(interval: .milliseconds(20)) { targets, _ in
             samples.withLock { $0 += 1 }
+            events.continuation.yield(())
             if targets["old"] != nil {
                 // Only the background reader waits. The main actor switches targets first.
                 let outcome = releaseOldRead.wait(timeout: .now() + 10)
@@ -56,29 +60,36 @@ struct AppStatusDockBadgeReaderTests {
             return targets.mapValues { _ in .verifiedCount(5) }
         }
         defer {
+            events.continuation.finish()
             monitor.stop()
             releaseOldRead.signal()
         }
         var delivered: [[String: AppUnreadEvidence]] = []
         @MainActor func waitUntil(_ ready: @MainActor () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(3)
-            while !ready(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            if ready() { return }
+            for await _ in events.stream {
+                if ready() { return }
+            }
             try #require(ready())
         }
+        let receive: @MainActor ([String: AppUnreadEvidence]) -> Void = { result in
+            delivered.append(result)
+            events.continuation.yield(())
+        }
         let current = ["new": URL(fileURLWithPath: "/Applications/New.app")]
-        monitor.reconcile([:]) { delivered.append($0) }
+        monitor.reconcile([:], deliver: receive)
         #expect(samples.withLock { $0 } == 0)
-        monitor.reconcile(["old": URL(fileURLWithPath: "/Applications/Old.app")]) { delivered.append($0) }
+        monitor.reconcile(["old": URL(fileURLWithPath: "/Applications/Old.app")], deliver: receive)
         try await waitUntil { samples.withLock { $0 } > 0 }
-        monitor.reconcile(current) { delivered.append($0) }
+        monitor.reconcile(current, deliver: receive)
         releaseOldRead.signal()
         try await waitUntil { samples.withLock { $0 } >= 4 && !delivered.isEmpty }
         #expect(delivered == [["new": .verifiedCount(5)]])
-        monitor.reconcile([:]) { delivered.append($0) }
+        monitor.reconcile([:], deliver: receive)
         let stopped = samples.withLock { $0 }
         try await Task.sleep(for: .milliseconds(80))
         #expect(samples.withLock { $0 } == stopped)
-        monitor.reconcile(current) { delivered.append($0) }
+        monitor.reconcile(current, deliver: receive)
         try await waitUntil { delivered.count == 2 }
         #expect(delivered.first == delivered.last)
     }

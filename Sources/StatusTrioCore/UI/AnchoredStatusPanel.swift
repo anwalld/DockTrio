@@ -239,11 +239,12 @@ final class AnchoredStatusPanel: NSPanel {
     func installContent<Content: View>(
         _ hostingController: StatusPanelHostingController<Content>,
         backgroundStyle: PanelBackgroundStyle,
-        measurementID: UUID? = nil
+        measurementID: UUID? = nil,
+        contentWidth: CGFloat = 330
     ) {
         layoutMetrics.attachWindow(measurementID: measurementID) { [weak self] height in
             guard let self else { return }
-            self.requestContentSize(NSSize(width: 330, height: height))
+            self.requestContentSize(NSSize(width: contentWidth, height: height))
         }
         contentHost = hostingController
         hostingController.onLayout = { [weak self, weak hostingController] size in

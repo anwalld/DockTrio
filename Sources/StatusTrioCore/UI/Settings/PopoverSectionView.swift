@@ -4,19 +4,25 @@ import SwiftUI
 struct PopoverSectionView: View {
     @ObservedObject var store: SettingsStore
     let statusStore: SystemStatusStore
+    var embedded = false
     @EnvironmentObject private var localization: Localization
 
     var body: some View {
-        SettingsPage {
-            // The two controls users come here for: how the panel is drawn and
-            // what it shows. Everything else is secondary and follows below.
-            backgroundStyleGroup
-            openAnimationGroup
-            popupOrderGroup
-            levelSliderGroup
-            scrollDirectionGroup
-            openBehaviorGroup
+        if embedded {
+            groups
+        } else {
+            SettingsPage { groups }
         }
+    }
+
+    @ViewBuilder
+    private var groups: some View {
+        backgroundStyleGroup
+        openAnimationGroup
+        popupOrderGroup
+        levelSliderGroup
+        scrollDirectionGroup
+        openBehaviorGroup
     }
 
     private var openAnimationGroup: some View {

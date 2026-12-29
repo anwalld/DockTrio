@@ -1811,13 +1811,21 @@ final class StatusBarController: NSObject {
     /// above the user-selected system status sections (sliders, Bluetooth, Wi-Fi, etc.).
     func makeAggregatePanelRoot(
         header: AnyView,
-        sections: [PopupSection],
+        options: AppStatusPanelOptions,
         layoutMetrics: StatusPanelLayoutMetrics,
         dismissPanel: @escaping () -> Void
     ) -> AnyView {
-        panelViewModel.start()
-        panelViewModel.prepareForPresentation()
-        panelViewModel.showSummaryPage()
+        cancelPopoverContentRelease()
+        coldOpenPrewarmTask?.cancel()
+        coldOpenPrewarmExpiryTask?.cancel()
+        store.setPopoverVisible(true)
+        let extra = options.action.detailSection.map { [$0] } ?? []
+        panelViewModel.startAggregate(sections: options.sections + extra)
+        switch options.action {
+        case .battery, .wifi, .inputSource, .cpu:
+            applyInstanceRoute(options.action.rawValue)
+        default: break
+        }
         return AnyView(
             LocalizedRootView(localization: localization) {
                 StatusPopoverView(
@@ -1847,7 +1855,7 @@ final class StatusBarController: NSObject {
                     dismissPanel: dismissPanel,
                     host: .primary,
                     headerContent: header,
-                    sectionsOverride: sections
+                    aggregateOptions: options
                 )
             }
         )
@@ -1855,7 +1863,10 @@ final class StatusBarController: NSObject {
 
     func endAggregatePanelSystemSections() {
         guard !popover.isShown else { return }
+        store.setPopoverVisible(false)
+        store.closePopoverDetails()
         panelViewModel.stop()
+        releasePopoverContentIfPresent()
     }
 
     /// One root-view factory for both windows, so the summary and the attached
@@ -2269,6 +2280,8 @@ final class StatusBarController: NSObject {
         return (button, window.convertToScreen(windowRect))
     }
 
+    var dismissAggregatePanel: (() -> Void)?
+
     private func presentPopover(
         relativeTo rect: NSRect,
         of view: NSView,
@@ -2281,6 +2294,7 @@ final class StatusBarController: NSObject {
         presentedFromDock: Bool = false,
         instancePanelMode: InstancePanelMode? = nil
     ) {
+        dismissAggregatePanel?()
         hasPresentedPopover = true
         coldOpenPrewarmTask?.cancel()
         coldOpenPrewarmTask = nil
@@ -2536,7 +2550,7 @@ final class StatusBarController: NSObject {
 
     /// The Dock icon has no public frame, but the click happens on the icon, so
     /// a tiny invisible window at the click point anchors the popover there.
-    private func dockAnchor(at point: NSPoint) -> (
+    func dockAnchor(at point: NSPoint) -> (
         view: NSView,
         preferredEdge: NSRectEdge,
         dockInset: NSEdgeInsets
@@ -2612,11 +2626,15 @@ final class StatusBarController: NSObject {
         }
 
         window.setFrameOrigin(origin)
-        window.orderFront(nil)
+        // The background panel only needs the anchor for coordinate conversion.
+        // Ordering this transparent 1 pt window exposes it as a second AX target.
+        if !(backgroundUITesting.isEnabled && backgroundUITesting.opensStatusPanel) {
+            window.orderFront(nil)
+        }
         return window.contentView ?? window.contentViewController?.view ?? NSView()
     }
 
-    private func releasePopoverAnchorWindow() {
+    func releasePopoverAnchorWindow() {
         guard let popoverAnchorWindow else { return }
         popoverAnchorWindow.orderOut(nil)
         popoverAnchorWindow.close()
@@ -3017,7 +3035,7 @@ final class StatusBarController: NSObject {
     func trimForMemoryPressure() {
         chargingFrameCache.trimForMemoryPressure()
         resetGroupInkCache()
-        guard !popover.isShown else { return }
+        guard !popover.isShown, !store.isPopoverVisible else { return }
         releasePopoverAnchorWindow()
         releasePopoverContentIfPresent()
     }

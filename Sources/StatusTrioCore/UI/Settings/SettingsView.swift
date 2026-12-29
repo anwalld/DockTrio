@@ -2,6 +2,17 @@ import AppKit
 import Combine
 import SwiftUI
 
+private struct OpenSettingsSectionKey: EnvironmentKey {
+    static let defaultValue: @MainActor @Sendable (SettingsView.Section) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var openSettingsSection: @MainActor @Sendable (SettingsView.Section) -> Void {
+        get { self[OpenSettingsSectionKey.self] }
+        set { self[OpenSettingsSectionKey.self] = newValue }
+    }
+}
+
 /// Human-centered, multi-column settings window matching modern macOS standards.
 struct SettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +47,7 @@ struct SettingsView: View {
 
     @StateObject private var navigation = SettingsNavigationModel()
     /// Live text of the sidebar search field. While it is non-empty the sidebar
-    /// shows matching settings instead of the normal folder navigation.
+    /// shows matching settings instead of the three home items.
     @State private var searchText = ""
     @State private var searchSession = SettingsSearchIndex.Session()
     /// Carries the sidebar search's deep-scroll target. The sidebar and the
@@ -190,6 +201,7 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .environmentObject(localization)
+        .environment(\.openSettingsSection, { section in select(.page(section)) })
         .environment(\.settingsSearchReveal, searchReveal.current)
         .onAppear { applyRequestedSectionIfAvailable() }
         .onReceive(NotificationCenter.default.publisher(for: .settingsSelectSection)) { _ in
@@ -197,30 +209,28 @@ struct SettingsView: View {
         }
     }
 
+    static func aggregationIdentity(for request: SettingsSearchRevealRequest) -> Int? {
+        request.target == nil ? request.token : nil
+    }
+
     private func applyRequestedSectionIfAvailable() {
         guard let section = consumePendingSection() else { return }
         // A window-controller route (including a ring-instance deep link) owns
         // the destination; a stale sidebar-search target must not reselect the
         // main icon after the instance page appears.
+        searchText = ""
         searchReveal.clear()
         withAnimation(reduceMotion ? nil : .easeInOut(duration: SettingsSidebarMetrics.expandAnimationDuration)) {
             navigation.apply(section: section)
         }
     }
 
-    /// Moves the selection and opens the page's folder. Kept as a thin animated
-    /// wrapper so the sidebar buttons and the model stay decoupled.
+    /// Explicit navigation leaves search mode and clears the previous anchor.
     private func select(_ item: SettingsSidebarItem) {
+        searchText = ""
         searchReveal.clear()
         withAnimation(reduceMotion ? nil : .easeInOut(duration: SettingsSidebarMetrics.expandAnimationDuration)) {
             navigation.select(item)
-        }
-    }
-
-    /// Expands or collapses one folder without changing the page.
-    private func toggleGroup(_ group: SettingsSidebarGroup) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: SettingsSidebarMetrics.expandAnimationDuration)) {
-            navigation.toggle(group)
         }
     }
 
@@ -239,53 +249,15 @@ struct SettingsView: View {
             if isSearching {
                 searchResultsList
             } else {
-                folderContent
-            }
-        }
-    }
-
-    /// The normal folder navigation: scrolling folders, the separator hairline,
-    /// and the pinned app-wide group.
-    @ViewBuilder
-    private var folderContent: some View {
-        // The status/device/monitoring folders scroll so a long expanded
-        // folder can never clip the traffic-light header, and the current
-        // page is kept in view.
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: SettingsSidebarMetrics.categoryGroupSpacing) {
-                    ForEach(SettingsSidebarGroup.scrollingGroups) { group in
-                        groupBlock(group)
+                VStack(spacing: SettingsSidebarMetrics.categoryGroupSpacing) {
+                    ForEach(SettingsSidebarGroup.homeItems) { item in
+                        homeRow(item)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, SettingsSidebarMetrics.horizontalPadding)
-                .padding(.bottom, 6)
-            }
-            .onAppear { revealSelection(proxy, animated: false) }
-            // macOS 13-compatible single-parameter onChange closures.
-            .onChange(of: navigation.selectedSection) { _ in revealSelection(proxy) }
-        }
-
-        // Subtle system hairline between the scrolling folders and the
-        // pinned app-wide group.
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
-            .frame(height: 1 / max(NSScreen.main?.backingScaleFactor ?? 2, 1))
-            .opacity(0.6)
-            .padding(.horizontal, SettingsSidebarMetrics.groupSeparatorInset)
-
-        // The panel and app-wide pages are pinned as plain rows, exactly
-        // like the old fixed footer: they never scroll and cannot be
-        // collapsed.
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(SettingsSidebarGroup.pinnedGroup.items) { item in
-                pinnedRow(item)
+                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, SettingsSidebarMetrics.horizontalPadding)
-        .padding(.vertical, SettingsSidebarMetrics.pinnedGroupVerticalPadding)
-        .padding(.bottom, 2)
     }
 
     // MARK: - Search
@@ -315,12 +287,30 @@ struct SettingsView: View {
     @ViewBuilder
     private var searchResultsList: some View {
         let results = searchResults
+        let icons = SettingsSearchIndex.matchingIcons(
+            store.appStatusGroups.icons, query: searchText, localize: { localization.string($0) }
+        )
         let pageResults = results.filter { $0.entry == nil }
         let settingResults = results.filter { $0.entry != nil }
 
         ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 2) {
-                if results.isEmpty {
+                if !icons.isEmpty {
+                    searchGroupHeader(localization.string(.appGroupsTitle))
+                    ForEach(icons) { icon in
+                        Button {
+                            let module = SettingsSearchIndex.matchingModule(icon, query: searchText) { localization.string($0) }
+                            searchReveal.post("appGroups.icon.\(icon.id.uuidString)" + (module.map { ".\($0)" } ?? ""))
+                            navigation.apply(section: .appGroups)
+                        } label: {
+                            Text(icon.name == nil ? icon.displayName : "#\(icon.number) · \(icon.displayName)")
+                                .frame(maxWidth: .infinity, minHeight: SettingsSidebarMetrics.searchResultRowHeight, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if results.isEmpty && icons.isEmpty {
                     Text(localization.string(.settingsSearchNoResults))
                         .font(.system(size: SettingsSidebarMetrics.searchResultTitleFontSize))
                         .foregroundStyle(.secondary)
@@ -460,40 +450,6 @@ struct SettingsView: View {
         }
     }
 
-    /// A folder row plus its pages when expanded. Expansion is independent per
-    /// folder, so several folders can be open at the same time.
-    @ViewBuilder
-    private func groupBlock(_ group: SettingsSidebarGroup) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            groupRow(group)
-
-            if navigation.isExpanded(group) {
-                ForEach(group.items) { item in
-                    itemRow(item)
-                }
-            }
-        }
-    }
-
-    /// Scrolls the active page row into view without ever shifting it
-    /// horizontally. The row exists because selecting a page opens its folder;
-    /// the pinned group is always visible, so it never scrolls.
-    private func revealSelection(_ proxy: ScrollViewProxy, animated: Bool = true) {
-        let target = navigation.selectedItem
-        guard
-            SettingsSidebarGroup.scrollingGroups.contains(target.group),
-            navigation.isExpanded(target.group)
-        else { return }
-
-        if animated {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: SettingsSidebarMetrics.expandAnimationDuration)) {
-                proxy.scrollTo(target, anchor: .center)
-            }
-        } else {
-            proxy.scrollTo(target, anchor: .center)
-        }
-    }
-
     /// A key window uses a light accent wash; a background window uses the
     /// system's unemphasized selection colour so no saturated accent lingers.
     private var selectionFill: Color {
@@ -502,64 +458,9 @@ struct SettingsView: View {
             : Color.accentColor.opacity(SettingsSidebarMetrics.activeSelectionOpacity)
     }
 
-    private func groupRow(_ group: SettingsSidebarGroup) -> some View {
-        let isExpanded = navigation.isExpanded(group)
-
-        return Button {
-            toggleGroup(group)
-        } label: {
-            HStack(alignment: .center, spacing: SettingsSidebarMetrics.iconTextSpacing) {
-                SettingsIcon(
-                    glyph: group.glyph,
-                    tint: group.tint,
-                    size: SettingsSidebarMetrics.tileSize
-                )
-
-                Text(group.title(localization))
-                    .font(.system(
-                        size: SettingsSidebarMetrics.categoryFontSize,
-                        weight: .regular
-                    ))
-                    .foregroundStyle(Color.primary)
-                    // Folder names ("Monitoring & Data", "Überwachung & Daten")
-                    // are wider than a 196 pt sidebar can show on one line; let
-                    // them wrap to two instead of truncating the domain name.
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: 8)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(
-                        size: SettingsSidebarMetrics.chevronPointSize,
-                        weight: .semibold
-                    ))
-                    .foregroundStyle(.secondary)
-                    // Rotate in lockstep with the expand animation rather
-                    // than swapping glyphs, so the arrow never jumps.
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-            }
-            .padding(.horizontal, SettingsSidebarMetrics.rowHorizontalPadding)
-            .frame(minHeight: SettingsSidebarMetrics.categoryRowHeight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(
-            isExpanded
-                ? localization.string(.commonExpanded)
-                : localization.string(.commonCollapsed)
-        )
-        .help(group.title(localization))
-        // Stable scroll target for `ScrollViewReader`.
-        .id(group)
-    }
-
-    /// A fixed footer page: the old app-wide row with its coloured tile, but
-    /// without a disclosure chevron because the footer cannot expand.
-    private func pinnedRow(_ item: SettingsSidebarItem) -> some View {
+    private func homeRow(_ item: SettingsSidebarItem) -> some View {
         let section = item.section
-        let isSelected = navigation.isSelected(item)
+        let isSelected = SettingsSidebarGroup.homeItem(for: navigation.selectedSection) == item
         let isAbout = item == .page(.about)
 
         return Button {
@@ -610,72 +511,6 @@ struct SettingsView: View {
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         // The About row shows only the short version so it cannot wrap or
         // truncate; the full identity stays in the tooltip and the About pane.
-        .help(
-            isAbout
-                ? DevelopmentBuildPresentation.aboutSidebarDetail(
-                    version: AppMetadata.versionDisplayString,
-                    codename: AppMetadata.developmentCodename
-                )
-                : item.title(localization)
-        )
-        // Stable scroll target for `ScrollViewReader`.
-        .id(item)
-    }
-
-    private func itemRow(_ item: SettingsSidebarItem) -> some View {
-        let isSelected = navigation.isSelected(item)
-        let isAbout = item == .page(.about)
-
-        return Button {
-            select(item)
-        } label: {
-            HStack(spacing: 0) {
-                Text(item.title(localization))
-                    .font(.system(
-                        size: SettingsSidebarMetrics.pageRowFontSize,
-                        weight: isSelected ? .medium : .regular
-                    ))
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    // Compact rows stay one line where the locale fits; longer
-                    // translations wrap to a second line instead of truncating.
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: 8)
-
-                if isAbout {
-                    Text("v\(AppMetadata.versionShortString)")
-                        .font(.system(
-                            size: SettingsSidebarMetrics.aboutVersionFontSize,
-                            weight: .regular,
-                            design: .rounded
-                        ))
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            .padding(.horizontal, SettingsSidebarMetrics.pageRowHorizontalPadding)
-            .frame(minHeight: SettingsSidebarMetrics.pageRowHeight)
-            .background(
-                RoundedRectangle(
-                    cornerRadius: SettingsSidebarMetrics.pageRowCornerRadius,
-                    style: .continuous
-                )
-                .fill(isSelected ? selectionFill : Color.clear)
-            )
-            // Inset the whole row (background included) so the highlight never
-            // spans the full sidebar and the text nests under its folder.
-            .padding(.leading, SettingsSidebarMetrics.pageRowIndent)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        // The About row shows only the short version so it cannot wrap or
-        // truncate; the full identity (version + development codename) stays
-        // available in the tooltip and in the About pane itself.
         .help(
             isAbout
                 ? DevelopmentBuildPresentation.aboutSidebarDetail(
@@ -811,6 +646,9 @@ struct SettingsView: View {
                 previewIsDark: previewIsDarkBinding,
                 onShowIconGuide: onShowIconGuide
             )
+            // Explicit home requests must leave an editor even when the
+            // selected section is already App Groups. Targeted searches keep it.
+            .id(Self.aggregationIdentity(for: searchReveal.current))
         case .menuBarGroups:
             MenuBarGroupsSectionView(
                 store: store,

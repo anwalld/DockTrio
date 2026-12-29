@@ -9,6 +9,29 @@ import Foundation
 /// names the sidebar page it belongs to; choosing a result opens that page.
 enum SettingsSearchIndex {
 
+    /// User-created icons change independently of the cached settings vocabulary.
+    static func matchingIcons(
+        _ icons: [AppStatusIcon], query: String, localize: (LocalizationKey) -> String
+    ) -> [AppStatusIcon] {
+        let term = normalized(query)
+        guard !term.isEmpty else { return [] }
+        return icons.filter { icon in
+            let names = [icon.name ?? "", "#\(icon.number)"] + icon.members.map(\.id)
+            return names.contains { normalized($0).contains(term) }
+                || matchingModule(icon, query: term, localize: localize) != nil
+        }
+    }
+
+    static func matchingModule(_ icon: AppStatusIcon, query: String,
+                               localize: (LocalizationKey) -> String) -> String? {
+        let term = normalized(query)
+        guard !term.isEmpty else { return nil }
+        return icon.resolvedPanel.modules.first { module in
+            normalized(module.title).contains(term) ||
+                module.section.map { normalized(localize($0.titleKey)).contains(term) } == true
+        }?.id
+    }
+
     struct Entry: Identifiable, Equatable {
         /// A setting whose visibility depends on another control's value.
         /// Selecting the result reveals the parent selector and shows the hint;
@@ -156,7 +179,9 @@ enum SettingsSearchIndex {
         .init(.appIcon, .settingsMiddleIconSize, reveal: "appIcon.segment.middle"),
         .init(.appIcon, .settingsRingShape, reveal: "appIcon.segment.appearance"),
         .init(.appIcon, .settingsRingStrokeStyle, reveal: "appIcon.segment.appearance"),
-        .init(.appIcon, .settingsTopMarkerScale, reveal: "appIcon.segment.appearance"),
+        .init(.appIcon, .settingsTopMarkerScale,
+              keywords: ["顶部数字", "电量数字大小", "顶部电量", "电量数字/闪电大小", "battery percentage size"],
+              reveal: "appIcon.segment.appearance"),
         .init(.appIcon, .settingsBottomIndicatorMetric, relatedKeywords: metricVocabulary, reveal: "appIcon.segment.bottom", prerequisite: .init(parent: .settingsBottomIndicatorSource, option: .settingsBottomIndicatorSourceMetric)),
         .init(.appIcon, .settingsMiddleIconMetric, relatedKeywords: metricVocabulary, reveal: "appIcon.segment.middle"),
         .init(.appIcon, .settingsAudioIndicatorStyle, reveal: "appIcon.segment.bottom", prerequisite: .init(parent: .settingsBottomIndicatorSource, option: .settingsBottomIndicatorSourceVolume)),
@@ -333,7 +358,6 @@ enum SettingsSearchIndex {
         .init(.colors, .settingsBatteryGroupColors, reveal: "battery.group.colors", isGroup: true),
         .init(.colors, .settingsTabBluetooth, reveal: "colors.group.bluetooth", isGroup: true),
         .init(.colors, .settingsColorsGroupAirPods, reveal: "colors.group.airPods", isGroup: true),
-        .init(.colors, .settingsTabMonitor, reveal: "colors.group.monitor", isGroup: true),
         .init(.colors, .settingsTabPanel, reveal: "colors.group.panel", isGroup: true),
         .init(.collection, .collectionRowUIRefresh, reveal: "collection.group.interface"),
         .init(.collection, .collectionGroupPresets, reveal: "collection.group.presets", isGroup: true),
@@ -359,7 +383,10 @@ enum SettingsSearchIndex {
         .init(.popover, .settingsPanelBackgroundTitle, reveal: "popover.group.background", isGroup: true),
         .init(.popover, .settingsPanelLevelSliderGroup, reveal: "popover.group.levelSlider", isGroup: true),
         .init(.popover, .settingsPopupOrder, reveal: "popover.group.order", isGroup: true),
-        .init(.general, .menuBarRightClickAction, reveal: "general.group.system"),
+        .init(.general, .menuBarRightClickAction, reveal: "general.group.quickActions"),
+        .init(.general, .settingsIconSize, keywords: ["默认外观", "默认大小", "默认图标大小", "default icon size", "default appearance"], reveal: "general.group.appearance"),
+        .init(.general, .settingsShortcutTitle, keywords: ["快捷键", "首页快捷键", "shortcut", "hotkey"], reveal: "general.group.quickActions"),
+        .init(.general, .settingsTransferTitle, keywords: ["配置管理", "导入", "导出", "import", "export"], reveal: "general.group.transfer"),
         .init(.general, .settingsLanguage, reveal: "general.group.system"),
         .init(.general, .settingsLaunchAtLogin, keywords: ["开机启动", "開機啟動", "登录自启", "登入自啟", "startup", "autostart"], reveal: "general.group.system"),
         .init(.general, .settingsResetWindowSize, keywords: ["window", "size", "width", "窗口", "尺寸", "宽度"], reveal: "general.group.window"),
@@ -397,16 +424,13 @@ enum SettingsSearchIndex {
         return result
     }()
 
-    /// One colour-well row per editable hardware metric, on both the System
-    /// Monitor page and the unified Colors page. Both use the same
-    /// `HardwareMonitorColorGroup` view, so the result scrolls to that group.
+    /// Metric colors are only editable on the monitoring page.
     private static let colorMetricEntries: [Entry] = {
         let metrics: [HardwareMonitorMetric] =
             [.cpuUsage, .cpuTemperature, .gpuUsage, .gpuTemperature]
             + HardwareMonitorMetric.colorEditableArcMetrics
         let anchors: [(SettingsView.Section, String)] = [
             (.monitor, "monitor.group.color"),
-            (.colors, "colors.group.monitor"),
         ]
         var result: [Entry] = []
         for (section, reveal) in anchors {

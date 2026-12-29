@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "Intervallo di aggiornamento della batteria in background";
 "settings.appleBackgroundRefresh.intervalValue" = "%d minuto/i";
 
-"settings.shortcut.title" = "Apri il pannello di stato";
-"settings.shortcut.description" = "Usa una scorciatoia globale per aprire lo stesso pannello di stato da qualsiasi app. Alcune scorciatoie possono essere intercettate dal metodo di input o da un’altra app.";
+"settings.shortcut.title" = "Apri la panoramica dei gruppi di app";
+"settings.shortcut.description" = "Torna alla panoramica da qualsiasi app. Alcune abbreviazioni potrebbero essere intercettate da un metodo di input o da un’altra app.";
 "settings.shortcut.record" = "Registra";
 "settings.shortcut.change" = "Cambia scorciatoia";
 "settings.shortcut.notSet" = "Non impostata";

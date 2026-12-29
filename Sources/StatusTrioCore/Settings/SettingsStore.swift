@@ -416,7 +416,7 @@ final class SettingsStore: ObservableObject {
     static let hasSeenIconGuideDefaultsKey = "hasSeenIconGuide"
     static let sharesAnonymousAnalyticsDefaultsKey = "sharesAnonymousAnalytics"
     static let telemetryConsentVersionDefaultsKey = "telemetryConsentVersion"
-    static let statusPanelShortcutDefaultsKey = "statusPanelShortcut.v1"
+    static let statusPanelShortcutDefaultsKey = "aggregationHomeShortcut.v1"
     private static let sparkleHasLaunchedBeforeDefaultsKey = "SUHasLaunchedBefore"
 
     static let iconSizeRange: ClosedRange<Double> = 16...36
@@ -983,7 +983,10 @@ final class SettingsStore: ObservableObject {
 
     var showsDockIcon: Bool {
         get { appIconVisibility.showsDockIcon }
-        set { appIconVisibility.showsDockIcon = newValue }
+        set {
+            guard appIconVisibility.showsMainIcon || appStatusGroups.hasEntry(dock: newValue) else { return }
+            appIconVisibility.showsDockIcon = newValue
+        }
     }
 
     var showsMenuBarIcons: Bool {
@@ -3889,10 +3892,17 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func setAppStatusGroups(_ value: AppStatusConfiguration) -> Bool {
-        guard value.isValid, let data = try? JSONEncoder().encode(value) else { return false }
+        guard value.isValid, value.hasEntry(dock: showsDockIcon),
+              let data = try? JSONEncoder().encode(value) else { return false }
         if value != appStatusGroups {
             defaults.set(data, forKey: AppStatusConfiguration.key)
+            if value.hidesSystemIcon != true && !appIconVisibility.showsMainIcon {
+                appIconVisibility.showsMainIcon = true
+            }
             appStatusGroups = value
+            if value.hidesSystemIcon == true && appIconVisibility.showsMainIcon {
+                appIconVisibility.showsMainIcon = false
+            }
         }
         return true
     }
@@ -3989,7 +3999,9 @@ final class SettingsStore: ObservableObject {
         backgroundUITestingForcesHardwareMonitor: Bool = false
     ) {
         self.defaults = defaults
-        self.appStatusGroups = AppStatusConfiguration.decode(defaults.data(forKey: AppStatusConfiguration.key)) ?? .init()
+        AggregationMigrationBackup.captureOnce(in: defaults)
+        let savedGroups = AppStatusConfiguration.decode(defaults.data(forKey: AppStatusConfiguration.key)) ?? .init()
+        self.appStatusGroups = savedGroups
         self.persistCoalescingInterval = persistCoalescingInterval
         self.isDevelopmentBuild = isDevelopmentBuild
         self.statusPanelShortcut = defaults
@@ -4146,7 +4158,7 @@ final class SettingsStore: ObservableObject {
         let legacyVisibility = AppIconVisibility(
             legacy: storedAppIconPlacement.flatMap(AppIconPlacement.init(rawValue:)) ?? .menuBar
         )
-        self.appIconVisibility = AppIconVisibility(
+        var initialVisibility = AppIconVisibility(
             showsDockIcon: defaults.object(forKey: Self.showsDockIconDefaultsKey) as? Bool
                 ?? legacyVisibility.showsDockIcon,
             showsMenuBarIcons: defaults.object(forKey: Self.showsMenuBarIconsDefaultsKey) as? Bool
@@ -4155,6 +4167,9 @@ final class SettingsStore: ObservableObject {
                 forKey: Self.showsMenuBarTextInstancesDefaultsKey
             ) as? Bool ?? legacyVisibility.showsMenuBarTextInstances
         )
+        initialVisibility.showsMainIcon = savedGroups.hidesSystemIcon != true ||
+            !savedGroups.hasEntry(dock: initialVisibility.showsDockIcon)
+        self.appIconVisibility = initialVisibility
         let storedDockIconBackgroundPreference = defaults.string(
             forKey: Self.dockIconBackgroundPreferenceDefaultsKey
         )

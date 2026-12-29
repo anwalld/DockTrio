@@ -37,10 +37,9 @@ enum AppIconPlacement: String, CaseIterable, Identifiable, Sendable {
 
 /// The three independent visibility switches shown on the Dock settings page.
 ///
-/// Ring and text instances have independent switches. The primary settings
-/// entry stays available even when both legacy switches are off.
+/// Ring and text instances have independent switches. The system icon follows the workspace.
 struct AppIconVisibility: Equatable, Hashable, Sendable {
-    var showsMainIcon: Bool { true }
+    var showsMainIcon = true
     var showsDockIcon: Bool
     var showsMenuBarIcons: Bool
     var showsMenuBarTextInstances: Bool

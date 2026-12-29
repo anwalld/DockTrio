@@ -34,6 +34,9 @@ struct BatteryTopMarkersGroup: View {
 
     @ViewBuilder
     private var content: some View {
+        TopMarkerScaleRow(context: context, title: .settingsBatterySymbolScale)
+        SettingsDivider()
+
         if hasBattery {
             // #315: one plain choice per power state, so the plug and bolt no
             // longer hide behind a "show percentage" toggle or a combined

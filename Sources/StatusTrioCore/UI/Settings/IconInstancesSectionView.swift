@@ -28,6 +28,7 @@ struct IconInstancesSectionView: View {
     @StateObject private var listModel: IconInstancesListModel
     @StateObject private var mainEditor: IconEditorContextBox
     @State private var instanceEditor: IconEditorContextBox?
+    @Binding private var showPanel: Bool
     @State private var segment: IconEditorSegment = .appearance
     /// The concrete row a sidebar-search result wants to scroll to. Kept
     /// separate from `segment` because switching to the main icon's ring page
@@ -58,6 +59,7 @@ struct IconInstancesSectionView: View {
         peekPendingMenuBarInstanceID: @escaping () -> UUID? = { nil },
         consumePendingMenuBarInstance: @escaping () -> UUID? = { nil },
         initialSelection: IconInstanceRowID? = nil,
+        showPanel: Binding<Bool> = .constant(false),
         onBack: (() -> Void)? = nil
     ) {
         self.store = store
@@ -69,6 +71,7 @@ struct IconInstancesSectionView: View {
         self.peekPendingMenuBarInstanceID = peekPendingMenuBarInstanceID
         self.consumePendingMenuBarInstance = consumePendingMenuBarInstance
         self.initialSelection = initialSelection
+        self._showPanel = showPanel
         self.onBack = onBack
         _listModel = StateObject(wrappedValue: IconInstancesListModel(
             store: store,
@@ -487,7 +490,7 @@ struct IconInstancesSectionView: View {
                 for: instance, localization: localization
             )
         }
-        return L(.settingsAppIconMainIcon)
+        return L(onBack == nil ? .settingsAppIconMainIcon : .collectionGroupSystem)
     }
 
     private var selectionBinding: Binding<IconInstanceRowID?> {
@@ -568,15 +571,24 @@ struct IconInstancesSectionView: View {
                     }
                 }
 
-                Picker("", selection: segmentBinding) {
-                    ForEach(availableSegments) { item in
-                        Text(item.title(localization)).tag(item)
-                    }
+                if selectedIsMain && onBack != nil {
+                    Picker("", selection: $showPanel) {
+                        Text(aggregationText(localization, "图标设计", "Icon design")).tag(false)
+                        Text(L(.settingsTabPanel)).tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
 
+                if !showPanel || !selectedIsMain {
+                    Picker("", selection: segmentBinding) {
+                        ForEach(availableSegments) { item in
+                            Text(item.title(localization)).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+
+                }
                 if !selectedIsMain {
                     sharedAppearanceNotice
                 }
@@ -594,7 +606,11 @@ struct IconInstancesSectionView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
-                        editorContent
+                        if selectedIsMain && showPanel {
+                            PopoverSectionView(store: store, statusStore: statusStore, embedded: true)
+                        } else {
+                            editorContent
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)

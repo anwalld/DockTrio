@@ -44,7 +44,7 @@ struct StatusPopoverView: View {
     var contentMeasurementID: UUID? = nil
     var host: Host = .primary
     var headerContent: AnyView? = nil
-    var sectionsOverride: [PopupSection]? = nil
+    var aggregateOptions: AppStatusPanelOptions? = nil
 
     /// Fill colour of the panel's level sliders, from General settings (#359).
     /// `.automatic` follows the label colour (white on a dark panel, black on a
@@ -56,6 +56,11 @@ struct StatusPopoverView: View {
         case let .custom(color):
             return IconAppearanceColorConversion.color(from: color)
         }
+    }
+
+    private var effectiveMaterial: PanelBackgroundStyle {
+        guard let material = aggregateOptions?.material else { return panel.effectivePanelBackgroundStyle }
+        return .renderStyle(for: material, reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
     }
 
     var body: some View {
@@ -82,11 +87,11 @@ struct StatusPopoverView: View {
                 pinnedFooter
             }
         }
-        .environment(\.panelCardSurfaceStyle, PanelCardSurfaceStyle.resolve(panel.effectivePanelBackgroundStyle))
+        .environment(\.panelCardSurfaceStyle, PanelCardSurfaceStyle.resolve(effectiveMaterial))
         .environment(\.statusPanelDetailHost, host == .detail)
         .environment(\.statusPanelInstanceDetailOnly, host == .primary && panel.isInstanceDetailOnly)
-        .frame(width: 330)
-        .environment(\.statusPanelBoldTextEnabled, panel.statusPanelBoldTextEnabled)
+        .frame(width: aggregateOptions?.panelWidth ?? 330)
+        .environment(\.statusPanelBoldTextEnabled, aggregateOptions?.bold ?? panel.statusPanelBoldTextEnabled)
         .environment(\.statusPanelMediumTextEnabled, panel.statusPanelMediumTextEnabled)
     }
 
@@ -100,7 +105,7 @@ struct StatusPopoverView: View {
             case .detail:
                 if panel.route != .summary { pageContent }
             case .primary:
-                if panel.isShowingDetailPage && panel.detailPresentation == .alongside {
+                if aggregateOptions == nil && panel.isShowingDetailPage && panel.detailPresentation == .alongside {
                     summary
                 } else {
                     pageContent
@@ -220,11 +225,22 @@ struct StatusPopoverView: View {
                     Divider()
                 }
             }
-            ForEach(sections) { section in
-                popupSection(section)
-
-                if section != sections.last {
-                    Divider()
+            if let aggregateOptions, !aggregateOptions.sections.isEmpty {
+                ForEach(aggregateOptions.visibleModules) { module in
+                    if module.kind == "divider" {
+                        Divider()
+                    } else if module.kind == "title" {
+                        Text(module.title).font(.headline)
+                    } else if let section = module.section, sections.contains(section) {
+                        popupSection(section, module: module)
+                    }
+                }
+            } else {
+                ForEach(sections) { section in
+                    popupSection(section)
+                    if section != sections.last {
+                        Divider()
+                    }
                 }
             }
         }
@@ -233,11 +249,11 @@ struct StatusPopoverView: View {
         // long summary does not.
         .task(id: [
             panel.listeningModeTaskID,
-            String(panel.visiblePopupSections.contains(.bluetooth)),
-            String(panel.visiblePopupSections.contains(.volume))
+            String(sections.contains(.bluetooth)),
+            String(sections.contains(.volume))
         ]) {
             if panel.store.isPopoverVisible,
-               panel.visiblePopupSections.contains(.bluetooth) || panel.visiblePopupSections.contains(.volume) {
+               sections.contains(.bluetooth) || sections.contains(.volume) {
                 panel.actions.volumeListChanged()
             } else {
                 panel.actions.volumeListDisappeared()
@@ -250,7 +266,7 @@ struct StatusPopoverView: View {
     /// dropped when every display is hidden, so no empty section or dangling
     /// separator is left behind (#241).
     private var displayedSections: [PopupSection] {
-        let base = sectionsOverride ?? panel.displayedSummarySections
+        let base = aggregateOptions?.sections ?? panel.displayedSummarySections
         return base.filter { section in
             guard section == .quickActions else { return true }
             // Drop the whole grid when the user turned every action off, or
@@ -288,7 +304,7 @@ struct StatusPopoverView: View {
     }
 
     @ViewBuilder
-    private func popupSection(_ section: PopupSection) -> some View {
+    private func popupSection(_ section: PopupSection, module: AppStatusPanelModule? = nil) -> some View {
         switch section {
         case .battery:
             BatteryStatusView(
@@ -345,15 +361,16 @@ struct StatusPopoverView: View {
                 radioPower: panel.store.bluetoothPower,
                 mobileBatteryController: panel.store.mobileBattery,
                 showsBatteryLevels: panel.settings.showsBluetoothBatteryLevels,
-                showsAppleDevicesAndBattery: panel.settings.showsAppleDevicesAndBattery,
-                nearbyBLESelections: panel.settings.nearbyBLESelections,
+                showsAppleDevicesAndBattery: panel.settings.showsAppleDevicesAndBattery && (module?.devices ?? .all) == .all,
+                nearbyBLESelections: (module?.devices ?? .all) == .all ? panel.settings.nearbyBLESelections : [],
                 trustedAppleDeviceMetadata: panel.settings.trustedAppleDeviceMetadata,
                 currentTrustedAppleCandidates: panel.store.trustedAppleDeviceCandidates,
                 appleDeviceLastSuccessfulIDs: panel.store.appleDeviceLastSuccessfulIDs,
                 trustedDiscoveryGeneration: panel.store.trustedAppleDeviceDiscoveryGeneration,
                 listOptions: panel.settings.bluetoothDeviceListOptions,
-                showsRadioPowerControl: panel.settings.showsBluetoothPowerControl,
-                showsBluetoothInStatusPanel: panel.settings.enabledPopupSections.contains(.bluetooth),
+                deviceFilter: module?.devices ?? .all,
+                showsRadioPowerControl: panel.settings.showsBluetoothPowerControl && module?.hidesPower != true,
+                showsBluetoothInStatusPanel: aggregateOptions != nil || panel.settings.enabledPopupSections.contains(.bluetooth),
                 listeningModePresentations: panel.settings.showsBluetoothListeningMode
                     ? panel.store.bluetoothListeningModes.huaweiBluetoothRowPresentations
                     : [:],
@@ -373,7 +390,7 @@ struct StatusPopoverView: View {
                 scrollTargets: scrollTargets,
                 onOpenSoundSettings: openSoundSettings,
                 fillColor: levelSliderFillColor,
-                matchesBrightnessThickness: panel.panelLevelSliderMatchesBrightnessThickness,
+                matchesBrightnessThickness: aggregateOptions?.thickSliders ?? panel.panelLevelSliderMatchesBrightnessThickness,
                 onOutputRowHeightsChange: { panel.recordOutputRowHeights($0) }
             )
         case .brightness:
@@ -391,7 +408,7 @@ struct StatusPopoverView: View {
                 scrollTargets: scrollTargets,
                 onOpenSoundSettings: openSoundInputSettings,
                 fillColor: levelSliderFillColor,
-                matchesBrightnessThickness: panel.panelLevelSliderMatchesBrightnessThickness
+                matchesBrightnessThickness: aggregateOptions?.thickSliders ?? panel.panelLevelSliderMatchesBrightnessThickness
             )
         case .inputSource:
             InputSourceStatusView(

@@ -54,7 +54,8 @@ struct IconAppearanceSettingsGroup: View {
             SettingsDivider()
             strokeRow
             SettingsDivider()
-            topMarkerScaleRow
+            TopMarkerScaleRow(context: context, title: .settingsTopMarkerScale)
+                .settingsRowAnchor("appIcon.topMarkerScale")
         }
         .settingsRowAnchor("appIcon.appearanceGroup")
     }
@@ -160,11 +161,20 @@ struct IconAppearanceSettingsGroup: View {
         )
     }
 
-    private var topMarkerScaleRow: some View {
+}
+
+struct TopMarkerScaleRow: View {
+    @ObservedObject var context: IconEditorContextBox
+    let title: LocalizationKey
+    @EnvironmentObject private var localization: Localization
+
+    var body: some View {
+        let editor = context.context
+        let percentage = "\(Int((editor.batterySymbolScale * 100).rounded()))%"
         SettingsRow(
             "arrow.up.to.line.compact",
             tint: .teal,
-            title: localization.string(.settingsTopMarkerScale),
+            title: localization.string(title),
             subtitle: localization.string(.settingsTopMarkerScaleDescription)
         ) {
             HStack(spacing: 8) {
@@ -177,16 +187,14 @@ struct IconAppearanceSettingsGroup: View {
                 )
                 .frame(width: 130)
                 .controlSize(.small)
-                .accessibilityLabel(localization.string(.settingsTopMarkerScale))
-                .accessibilityValue("\(Int(editor.batterySymbolScale * 100))%")
+                .accessibilityLabel(localization.string(title))
+                .accessibilityValue(percentage)
 
-                Text("\(Int(editor.batterySymbolScale * 100))%")
+                Text(percentage)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .frame(width: 44, alignment: .trailing)
             }
         }
-        .settingsRowAnchor("appIcon.topMarkerScale")
     }
-
 }

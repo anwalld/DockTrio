@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "バックグラウンドでのバッテリー残量更新間隔";
 "settings.appleBackgroundRefresh.intervalValue" = "%d 分";
 
-"settings.shortcut.title" = "ステータスパネルを開く";
-"settings.shortcut.description" = "どのアプリからでも、同じステータスパネルを開くグローバルショートカットを設定します。一部のショートカットは入力方式や他のアプリに横取りされる場合があります。";
+"settings.shortcut.title" = "アプリグループの一覧を開く";
+"settings.shortcut.description" = "どのアプリからでも一覧に戻れます。一部のショートカットは入力方式や他のアプリに使用される場合があります。";
 "settings.shortcut.record" = "記録";
 "settings.shortcut.change" = "ショートカットを変更";
 "settings.shortcut.notSet" = "未設定";

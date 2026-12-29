@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "Intervalle d’actualisation des batteries en arrière-plan";
 "settings.appleBackgroundRefresh.intervalValue" = "%d minute(s)";
 
-"settings.shortcut.title" = "Ouvrir le panneau d’état";
-"settings.shortcut.description" = "Utilisez un raccourci global pour ouvrir le même panneau d’état depuis n’importe quelle app. Certains raccourcis peuvent être interceptés par la méthode de saisie ou une autre app.";
+"settings.shortcut.title" = "Ouvrir la vue d’ensemble des groupes d’apps";
+"settings.shortcut.description" = "Revenez à la vue d’ensemble depuis toute app. Certains raccourcis peuvent être interceptés par la méthode de saisie ou une autre app.";
 "settings.shortcut.record" = "Enregistrer";
 "settings.shortcut.change" = "Modifier le raccourci";
 "settings.shortcut.notSet" = "Non défini";

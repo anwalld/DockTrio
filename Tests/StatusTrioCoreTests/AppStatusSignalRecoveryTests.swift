@@ -127,7 +127,9 @@ extension AppStatusSignalRecoveryTests {
         runtime.updateApplications([application("A")], running: [])
         runtime.updateUnread(.verifiedCount(10), for: "chat")
         #expect(runtime.presentations[0].unreadSummary?.badge == AggregateSharedBadge.none)
-        groups.bind(member, to: nil, confirmed: true)
+        let original = groups.icons[0].id
+        groups.bind(member, to: nil)
+        groups.remove(iconID: original)
         runtime.apply(groups)
         #expect(runtime.presentations[0].unreadSummary?.badge == AggregateSharedBadge.none)
         runtime.clear()

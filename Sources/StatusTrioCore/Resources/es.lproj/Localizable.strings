@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "Intervalo de actualización de batería en segundo plano";
 "settings.appleBackgroundRefresh.intervalValue" = "%d minuto(s)";
 
-"settings.shortcut.title" = "Abrir el panel de estado";
-"settings.shortcut.description" = "Usa un atajo global para abrir el mismo panel de estado desde cualquier app. Algunos atajos pueden ser interceptados por el método de entrada u otra app.";
+"settings.shortcut.title" = "Abrir la vista general de grupos de apps";
+"settings.shortcut.description" = "Vuelve a la vista general desde cualquier app. Algunos atajos pueden ser interceptados por el método de entrada u otra app.";
 "settings.shortcut.record" = "Grabar";
 "settings.shortcut.change" = "Cambiar atajo";
 "settings.shortcut.notSet" = "Sin asignar";

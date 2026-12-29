@@ -78,6 +78,12 @@ for item in root.findall("./channel/item"):
     if best is None or int(version) > best[0]:
         best = (int(version), version, short)
 
+# DockTrio starts with an empty Sparkle channel. Publication still requires an exact item.
+if (best is None and mode == "allow-ahead" and info.get("CFBundleIdentifier") == "com.anwalld.DockTrio"
+        and root.findtext("./channel/title") == "DockTrio" and not root.findall(".//item")
+        and re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}", plist_version) and int(plist_build) > 0):
+    print(f"DockTrio pending first version {plist_version} (build {plist_build}), empty feed")
+    sys.exit(0)
 if best is None:
     sys.exit("info-plist version sync error: appcast.xml has no numeric sparkle:version item")
 

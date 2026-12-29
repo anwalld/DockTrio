@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "后台更新电量的时间间隔";
 "settings.appleBackgroundRefresh.intervalValue" = "%d 分钟";
 
-"settings.shortcut.title" = "打开状态面板";
-"settings.shortcut.description" = "使用全局快捷键，在任意应用中打开同一个状态面板。部分快捷键可能被输入法或其他 App 占用。";
+"settings.shortcut.title" = "打开应用聚合首页";
+"settings.shortcut.description" = "使用全局快捷键从任意应用返回应用聚合首页。部分快捷键可能被输入法或其他 App占用。";
 "settings.shortcut.record" = "录制";
 "settings.shortcut.change" = "更改快捷键";
 "settings.shortcut.notSet" = "未设置";

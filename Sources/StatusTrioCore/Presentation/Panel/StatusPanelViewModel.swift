@@ -433,6 +433,21 @@ final class StatusPanelViewModel: ObservableObject {
         refreshAll()
     }
 
+    // The aggregate window borrows this model only until its synchronous close.
+    // Deduplicate source demand while allowing a module to render multiple times.
+    private var aggregateSections: [PopupSection]?
+    private var activeSections: [PopupSection] { aggregateSections ?? settings.visiblePopupSections }
+
+    func startAggregate(sections: [PopupSection]) {
+        stop()
+        var seen = Set<PopupSection>()
+        aggregateSections = sections.filter { seen.insert($0).inserted }
+        setInstancePanelMode(nil)
+        setDetailPresentation(.inline)
+        showSummaryPage()
+        start()
+    }
+
     func start() {
         guard !isStarted else { return }
         isStarted = true
@@ -440,7 +455,7 @@ final class StatusPanelViewModel: ObservableObject {
         lastPanelSettingsFingerprint = PanelSettingsFingerprint(settings: settings)
         panelSettingsCheckScheduled = false
         hardwareDemandRecomputeScheduled = false
-        let sections = settings.visiblePopupSections
+        let sections = activeSections
         if visiblePopupSections != sections { visiblePopupSections = sections }
         let metrics = settings.visibleHardwareMetrics
         if hardwareMonitorMetrics != metrics { hardwareMonitorMetrics = metrics }
@@ -785,6 +800,7 @@ final class StatusPanelViewModel: ObservableObject {
     func stop() {
         guard isStarted else { return }
         isStarted = false
+        aggregateSections = nil
         lifecycleGeneration &+= 1
         pendingRefreshRegions = []
         lastPanelSettingsFingerprint = nil
@@ -808,7 +824,7 @@ final class StatusPanelViewModel: ObservableObject {
 
     func showBatteryPage(fromMenuBarInstance: Bool = false) {
         guard canOpenBatteryPage,
-              fromMenuBarInstance || settings.visiblePopupSections.contains(.battery) else {
+              fromMenuBarInstance || activeSections.contains(.battery) else {
             showSummaryPage()
             return
         }
@@ -821,7 +837,7 @@ final class StatusPanelViewModel: ObservableObject {
     }
 
     func showWiFiPage(showsDetailsInitially: Bool, fromMenuBarInstance: Bool = false) {
-        guard fromMenuBarInstance || settings.visiblePopupSections.contains(.network) else {
+        guard fromMenuBarInstance || activeSections.contains(.network) else {
             showSummaryPage()
             return
         }
@@ -841,7 +857,7 @@ final class StatusPanelViewModel: ObservableObject {
     }
 
     func showWiredPage(fromMenuBarInstance: Bool = false) {
-        guard fromMenuBarInstance || settings.visiblePopupSections.contains(.network) else {
+        guard fromMenuBarInstance || activeSections.contains(.network) else {
             showSummaryPage()
             return
         }
@@ -854,7 +870,7 @@ final class StatusPanelViewModel: ObservableObject {
     }
 
     func showInputSourcePage(fromMenuBarInstance: Bool = false) {
-        guard fromMenuBarInstance || settings.visiblePopupSections.contains(.inputSource) else {
+        guard fromMenuBarInstance || activeSections.contains(.inputSource) else {
             showSummaryPage()
             return
         }
@@ -869,7 +885,7 @@ final class StatusPanelViewModel: ObservableObject {
     /// menu-bar instance's explicit click action is the caller: that action is
     /// an intentional deep link and must not silently fall back to the summary.
     func showHardwareDetail(_ kind: HardwareDetailKind, fromMenuBarInstance: Bool = false) {
-        guard fromMenuBarInstance || settings.visiblePopupSections.contains(.hardwareMonitor) else {
+        guard fromMenuBarInstance || activeSections.contains(.hardwareMonitor) else {
             showSummaryPage()
             return
         }
@@ -998,7 +1014,7 @@ final class StatusPanelViewModel: ObservableObject {
     func setBluetoothExpanded(_ expanded: Bool) {
         guard bluetoothIsExpanded != expanded else { return }
         bluetoothIsExpanded = expanded
-        if settings.visiblePopupSections.contains(.bluetooth) {
+        if activeSections.contains(.bluetooth) {
             refreshBluetooth()
         }
     }
@@ -1255,7 +1271,7 @@ final class StatusPanelViewModel: ObservableObject {
         )
         .sink { [weak self] batterySectionVisible, popoverVisible, battery in
             self?.updateChargeToFullNowDemand(
-                batterySectionVisible: batterySectionVisible,
+                batterySectionVisible: self?.aggregateSections?.contains(.battery) ?? batterySectionVisible,
                 popoverVisible: popoverVisible,
                 battery: battery
             )
@@ -1590,7 +1606,7 @@ final class StatusPanelViewModel: ObservableObject {
     }
 
     private func applyCurrentSettingsSections() {
-        let sections = settings.visiblePopupSections
+        let sections = activeSections
         if visiblePopupSections != sections { visiblePopupSections = sections }
     }
 
@@ -1598,7 +1614,7 @@ final class StatusPanelViewModel: ObservableObject {
         order: [PopupSection],
         enabled: Set<PopupSection>
     ) {
-        let sections = order.filter { enabled.contains($0) }
+        let sections = aggregateSections ?? order.filter { enabled.contains($0) }
         if visiblePopupSections != sections { visiblePopupSections = sections }
         reconcileSourceSubscriptions(deliveredSections: sections)
         updatePowerSamplingDemand()
@@ -1759,7 +1775,7 @@ final class StatusPanelViewModel: ObservableObject {
     }
 
     private func isRouteAvailable(_ route: StatusPanelRoute) -> Bool {
-        let sections = settings.visiblePopupSections
+        let sections = activeSections
         // A menu-bar instance's click action is a deliberate deep link: the
         // page it opened must survive the popover's data refreshes even when
         // the matching summary module is hidden. `show*Page(fromMenuBarInstance:)`

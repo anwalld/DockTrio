@@ -12,7 +12,7 @@ final class AppEnvironment {
     let settingsWindowController: SettingsWindowController
     let onboardingWindowController: OnboardingWindowController
     let activationPolicy: AppActivationPolicy
-    private var appStatusMenu: AppStatusMenu?
+    private(set) var appStatusMenu: AppStatusMenu?
     let appIconController: AppIconController
     let mainMenuController: MainMenuController
     let inputSourceController: InputSourceController
@@ -164,10 +164,10 @@ final class AppEnvironment {
             store: settings,
             text: localization,
             statusStore: store,
-            makeInteractivePanel: { [weak self] header, sections, metrics, close in
+            makeInteractivePanel: { [weak self] header, options, metrics, close in
                 self?.statusBarController.makeAggregatePanelRoot(
                     header: header,
-                    sections: sections,
+                    options: options,
                     layoutMetrics: metrics,
                     dismissPanel: close
                 )
@@ -180,6 +180,9 @@ final class AppEnvironment {
             },
             dismiss: { [weak self] in self?.statusBarController.dismissInstancePanel() }
         )
+        groups.releaseDockAnchor = { [weak self] in self?.statusBarController.releasePopoverAnchorWindow() }
+        groups.dockAnchor = { [controller = statusBarController] point in controller.dockAnchor(at: point) }
+        statusBarController.dismissAggregatePanel = { [weak groups] in groups?.dismissPanel() }
         appStatusMenu = groups
         groups.start()
         settings.appStatusRuntime.start(store: settings, snapshots: store.appStatusSnapshots)
@@ -895,7 +898,7 @@ final class AppEnvironment {
             statusStore: store,
             backgroundUITesting: backgroundUITesting
         )
-        var settingsWindowController: SettingsWindowController?
+        weak var settingsWindowController: SettingsWindowController?
         let controller = StatusBarController(
             store: store,
             settings: settings,
@@ -916,8 +919,8 @@ final class AppEnvironment {
         let globalShortcutController = GlobalShortcutController(
             settings: settings,
             backend: CarbonHotKeyBackend(),
-            action: { [weak controller] in
-                controller?.openPopoverFromShortcut()
+            action: {
+                settingsWindowController?.show(section: .appGroups)
             }
         )
         let resolvedSettingsWindowController = SettingsWindowController(

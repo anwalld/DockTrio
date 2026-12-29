@@ -139,6 +139,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         switch action {
         case .showPopover:
+            if let target = environment.settings.appStatusGroups.dockID,
+               environment.appStatusMenu?.openFromDock(target, point: NSEvent.mouseLocation) == true {
+                break
+            }
+            environment.appStatusMenu?.dismissPanel()
             environment.statusBarController.togglePopover(
                 anchoredAtScreenPoint: NSEvent.mouseLocation
             )

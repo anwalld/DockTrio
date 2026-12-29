@@ -162,8 +162,9 @@ struct AppUnreadMerger: Sendable {
         byBundle rawEvidence: [String: AppUnreadEvidence],
         iconMembers: [UUID: [String]]
     ) {
+        var seen = Set<String>()
         for (iconID, bundles) in iconMembers {
-            for bundleID in bundles {
+            for bundleID in bundles where seen.insert(bundleID).inserted {
                 if rawEvidence[bundleID] == .verifiedCount(0) {
                     clearState.unacknowledgedBannerByBundle.removeValue(forKey: bundleID)
                 }
@@ -248,12 +249,17 @@ struct AppUnreadMerger: Sendable {
         icons: [UUID: [String]],
         currentBaseEvidence: [String: AppUnreadEvidence]
     ) {
+        let counts = Dictionary(grouping: icons.values.joined(), by: { $0 }).mapValues(\.count)
+        var acknowledged = Set<String>()
         for (iconID, members) in icons {
-            clearWholeIcon(
-                iconID: iconID,
-                memberBundleIDs: members,
-                currentBaseEvidence: currentBaseEvidence
-            )
+            let unique = members.filter { counts[$0] == 1 }
+            if !unique.isEmpty {
+                clearWholeIcon(iconID: iconID, memberBundleIDs: unique, currentBaseEvidence: currentBaseEvidence)
+            }
+            // Never tie a shared app to an arbitrary icon's group recovery session.
+            for id in members where counts[id] != 1 && acknowledged.insert(id).inserted {
+                clearSingleApp(bundleID: id, in: iconID, currentBaseEvidence: currentBaseEvidence[id])
+            }
         }
     }
 
@@ -278,7 +284,7 @@ struct AppUnreadMerger: Sendable {
     /// to unrelated members of the destination icon.
     mutating func migrateMember(bundleID: String, from sourceIconID: UUID, to destinationIconID: UUID) {
         removeFromClear(bundleID: bundleID, iconID: sourceIconID)
-        if var baseline = clearState.memberBaselines[bundleID] {
+        if var baseline = clearState.memberBaselines[bundleID], baseline.iconIDAtClear == sourceIconID {
             // Convert whole-icon clear to single-app clear on the destination icon so migrating
             // one cleared app never suppresses other apps on destinationIconID.
             baseline.origin = .singleApp
@@ -429,20 +435,15 @@ struct AppUnreadMerger: Sendable {
             case .singleApp:
                 clearState.memberBaselines.removeValue(forKey: bundleID)
             case .wholeIcon:
-                liftWholeIconClear(iconID: iconID)
+                liftWholeIconClear(iconID: baseline.iconIDAtClear)
             }
-        } else if clearState.activeIconClears[iconID] != nil {
+        } else if clearState.activeIconClears[iconID]?.contains(bundleID) == true {
             liftWholeIconClear(iconID: iconID)
         }
     }
 
     private mutating func liftWholeIconClear(iconID: UUID) {
-        let members = clearState.activeIconClears.removeValue(forKey: iconID) ?? []
-        for member in members {
-            if clearState.memberBaselines[member]?.origin == .wholeIcon {
-                clearState.memberBaselines.removeValue(forKey: member)
-            }
-        }
+        clearState.activeIconClears.removeValue(forKey: iconID)
         for (member, baseline) in clearState.memberBaselines
         where baseline.origin == .wholeIcon && baseline.iconIDAtClear == iconID {
             clearState.memberBaselines.removeValue(forKey: member)

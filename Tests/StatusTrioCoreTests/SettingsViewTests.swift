@@ -62,22 +62,11 @@ final class SettingsViewTests: XCTestCase {
     }
 
     func testDefaultHeightFitsTheFullSidebarWithoutScrolling() {
-        // Worst case: every folder expanded. The panel/app group is pinned below
-        // the scrolling folders, with its own divider and padding.
-        let scrollingFolders = CGFloat(SettingsSidebarGroup.scrollingGroups.count)
-        let scrollingPages = CGFloat(SettingsSidebarGroup.scrollingGroups.flatMap(\.items).count)
-        let pinnedPages = CGFloat(SettingsSidebarGroup.pinnedGroup.items.count)
         let contentHeight = SettingsSidebarMetrics.topInset
             + SettingsSidebarMetrics.searchFieldHeight
             + SettingsSidebarMetrics.searchFieldBottomPadding
-            + scrollingFolders * SettingsSidebarMetrics.categoryRowHeight
-            + scrollingPages * SettingsSidebarMetrics.pageRowHeight
-            + (scrollingFolders - 1) * SettingsSidebarMetrics.categoryGroupSpacing
-            + 6 // scroll content bottom padding
-            + 1 // divider hairline
-            + 2 * SettingsSidebarMetrics.pinnedGroupVerticalPadding
-            + pinnedPages * SettingsSidebarMetrics.categoryRowHeight
-            + 2 // pinned bottom padding
+            + CGFloat(SettingsSidebarGroup.homeItems.count) * SettingsSidebarMetrics.categoryRowHeight
+            + CGFloat(SettingsSidebarGroup.homeItems.count - 1) * SettingsSidebarMetrics.categoryGroupSpacing
         XCTAssertGreaterThanOrEqual(SettingsView.height, contentHeight)
     }
 
@@ -183,6 +172,11 @@ final class SettingsViewTests: XCTestCase {
                 store: store,
                 statusStore: statusStore,
                 previewIsDark: isDark
+            ))),
+            ("systemIconPanel", AnyView(IconInstancesSectionView(
+                store: store, statusStore: statusStore, localization: localization,
+                previewIsDark: isDark, onShowIconGuide: {}, initialSelection: .main,
+                showPanel: .constant(true), onBack: {}
             ))),
             ("popover", AnyView(PopoverSectionView(
                 store: store,
@@ -633,11 +627,7 @@ final class SettingsViewTests: XCTestCase {
         }
     }
 
-    /// The sidebar stays a folder list of single pages: every folder owns
-    /// whole-section rows, the App Icon leaves live inside one page, and the
-    /// detail column no longer routes leaf subpages. This guards the navigation
-    /// shape against drifting back to a two-level leaf model.
-    func testSidebarAndDetailRouteTwoLevelNavigation() throws {
+    func testSidebarRoutesThreeHomeItemsAndPreservesDeepLinks() throws {
         let base = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -649,11 +639,10 @@ final class SettingsViewTests: XCTestCase {
             encoding: .utf8
         )
 
-        XCTAssertTrue(view.contains("SettingsSidebarGroup.scrollingGroups"))
-        XCTAssertTrue(view.contains("navigation.isExpanded(group)"))
+        XCTAssertTrue(view.contains("ForEach(SettingsSidebarGroup.homeItems)"))
         XCTAssertTrue(view.contains("navigation.select(item)"))
-        XCTAssertTrue(view.contains("navigation.toggle(group)"))
-        XCTAssertTrue(view.contains("itemRow("))
+        XCTAssertTrue(view.contains("openSettingsSection"))
+        XCTAssertFalse(view.contains("groupBlock("))
         XCTAssertFalse(view.contains("subtopicIfSelectionMatches"))
         XCTAssertFalse(view.contains("consumePendingSubtopic"))
         XCTAssertFalse(view.contains("subtopic:"), "the detail column no longer routes leaf subpages")
@@ -663,10 +652,7 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertFalse(view.contains("NavigationSplitView"))
     }
 
-    /// Plan B sidebar: every category carries one monochrome glyph, leaves are
-    /// text only, expandable parents expose a chevron, and the selection stays
-    /// restrained (light accent in the key window, unemphasized when inactive).
-    func testSidebarUsesColoredTilesAndTextOnlyLeaves() throws {
+    func testSidebarUsesColoredTilesForRootPages() throws {
         let base = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -682,28 +668,15 @@ final class SettingsViewTests: XCTestCase {
             encoding: .utf8
         )
 
-        // A folder renders the coloured System-Settings-style tile; its pages
-        // are text only.
         XCTAssertTrue(view.contains("SettingsIcon("))
-        XCTAssertTrue(view.contains("tint: group.tint"))
-        XCTAssertFalse(view.contains("SettingsSidebarGlyph(glyph: group.glyph)"))
-
-        // Folders carry a state chevron that rotates while expanding.
-        XCTAssertTrue(view.contains("chevron.right"))
-        XCTAssertTrue(view.contains("rotationEffect(.degrees(isExpanded ? 90 : 0))"))
+        XCTAssertTrue(view.contains("tint: section.tint"))
+        XCTAssertTrue(view.contains("glyph: section.glyph"))
+        XCTAssertFalse(view.contains("rotationEffect(.degrees(isExpanded ? 90 : 0))"))
 
         // Selection is semantic and weakened when the window is not key.
         XCTAssertTrue(view.contains("controlActiveState"))
         XCTAssertTrue(view.contains("unemphasizedSelectedContentBackgroundColor"))
         XCTAssertTrue(view.contains("activeSelectionOpacity"))
-
-        // The leaf row is text only: no glyph and no image inside it.
-        let leafStart = try XCTUnwrap(view.range(of: "private func itemRow"))
-        let detailStart = try XCTUnwrap(view.range(of: "// MARK: - Detail"))
-        let leafBody = view[leafStart.lowerBound..<detailStart.lowerBound]
-        XCTAssertFalse(leafBody.contains("SettingsSidebarGlyph"))
-        XCTAssertFalse(leafBody.contains("SettingsIcon"))
-        XCTAssertFalse(leafBody.contains("Image(systemName"))
 
         // The About row shows a short single-line version, not the codename
         // block that used to wrap and truncate.
@@ -714,7 +687,7 @@ final class SettingsViewTests: XCTestCase {
 
         // Visual numbers live in one place, not scattered through the view.
         XCTAssertTrue(chrome.contains("enum SettingsSidebarMetrics"))
-        XCTAssertTrue(view.contains("SettingsSidebarMetrics.pageRowIndent"))
+        XCTAssertTrue(view.contains("SettingsSidebarMetrics.iconTextSpacing"))
         XCTAssertTrue(view.contains("SettingsSidebarMetrics.categoryRowHeight"))
     }
 
@@ -796,44 +769,19 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertTrue((0.16...0.18).contains(SettingsSidebarMetrics.expandAnimationDuration))
     }
 
-    /// The functional folders scroll above a divider while the panel/app group
-    /// stays pinned at the bottom, and the active page is revealed.
-    func testSidebarScrollsFoldersAndPinsTheAppWideGroup() throws {
-        let base = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("Sources/StatusTrioCore/UI/Settings")
-
-        let view = try String(
-            contentsOf: base.appendingPathComponent("SettingsView.swift"),
-            encoding: .utf8
-        )
-
-        XCTAssertTrue(view.contains("SettingsSidebarGroup.scrollingGroups"))
-        XCTAssertTrue(view.contains("SettingsSidebarGroup.pinnedGroup"))
-        XCTAssertTrue(view.contains("ForEach(SettingsSidebarGroup.pinnedGroup.items)"))
-        XCTAssertTrue(
-            view.contains("pinnedRow("),
-            "the fixed footer keeps the old coloured-tile rows"
-        )
-        XCTAssertFalse(
-            view.contains("groupBlock(SettingsSidebarGroup.pinnedGroup)"),
-            "the pinned footer must not become a collapsible folder again"
-        )
-        XCTAssertTrue(view.contains("groupBlock("))
-        XCTAssertFalse(view.contains("scrollableSections"))
-        XCTAssertFalse(view.contains("pinnedSections"))
-        XCTAssertTrue(
-            view.contains("separatorColor"),
-            "the pinned group keeps its hairline above it"
-        )
-        XCTAssertTrue(view.contains("ScrollViewReader"))
-        XCTAssertTrue(view.contains("revealSelection"))
-        XCTAssertTrue(view.contains(".onChange(of: navigation.selectedSection)"), "the single page row scrolls into view")
-        XCTAssertFalse(view.contains("navigation.selectedSubtopic"))
+    func testDirectoryKeepsEveryLegacyPageReachableExactlyOnce() {
+        let home = SettingsSidebarGroup.homeItems
+        XCTAssertEqual(home, [.page(.appGroups), .page(.general), .page(.about)])
+        let routes = SettingsSidebarGroup.allCases.flatMap(\.directorySections)
+        XCTAssertEqual(Set(routes + home.map(\.section)), Set(SettingsView.Section.allCases))
+        XCTAssertEqual(routes.count + home.count, SettingsView.Section.allCases.count)
+        for route in routes {
+            XCTAssertEqual(SettingsSidebarGroup.homeItem(for: route), .page(.general))
+        }
+        for item in home {
+            XCTAssertEqual(SettingsSidebarGroup.homeItem(for: item.section), item)
+        }
     }
-
 
     /// The panel pane leads with the two primary controls — background style
     /// and displayed items — and keeps the secondary scroll/open options below.

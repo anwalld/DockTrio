@@ -3,6 +3,7 @@ import Combine
 import SwiftUI
 
 struct GeneralSectionView: View {
+    @Environment(\.openSettingsSection) private var openSettingsSection
     @ObservedObject var store: SettingsStore
     @ObservedObject var localization: Localization
     var globalShortcutController: GlobalShortcutController? = nil
@@ -46,6 +47,9 @@ struct GeneralSectionView: View {
 
     var body: some View {
         SettingsPage {
+            directory
+            defaultAppearance
+            sourceUsage
             systemGroup
             windowResetGroup
             quickActionsGroup
@@ -53,6 +57,7 @@ struct GeneralSectionView: View {
                 session: transferSession,
                 localization: localization
             )
+            .id("general.group.transfer")
             if !AppMetadata.isDockTrio { analyticsGroup }
             if updaterManager.canCheckForUpdates {
                 updatesGroup
@@ -89,6 +94,71 @@ struct GeneralSectionView: View {
             .map { $0.wifi.state != .unavailable }
             .removeDuplicates()
             .eraseToAnyPublisher()
+    }
+
+    private var directory: some View {
+        SettingsGroup(revealID: "general.group.directory") {
+            ForEach(SettingsSidebarGroup.allCases) { group in
+                if group != .iconAndMenuBar { SettingsDivider() }
+                SettingsRow(
+                    title: group.title(localization),
+                    leading: { SettingsIcon(glyph: group.glyph, tint: group.tint, size: SettingsSidebarMetrics.tileSize) },
+                    trailing: {
+                        Menu(aggregationText(localization, "前往设置", "Go to Settings")) {
+                            ForEach(group.directorySections) { section in
+                                Button(section.title(localization)) { openSettingsSection(section) }
+                            }
+                        }
+                        .frame(width: SettingsMetrics.menuPickerWidth)
+                    }
+                )
+            }
+        }
+    }
+
+    private var sourceUsage: some View {
+        let config = store.appStatusGroups
+        let visible = config.icons.filter { config.isDisplayed($0, dock: store.showsDockIcon) }
+        return DisclosureGroup(aggregationText(localization, "聚合图标的数据来源", "Aggregate icon sources")) {
+            ForEach(AggregationMetric.allCases, id: \.self) { metric in
+                let title = localization.string(metric == .charging ? .settingsMiddleIconChargingStatus : metric.section.titleKey)
+                let count = visible.filter { $0.metricDemand.contains(metric) }.count
+                SettingsRow(title: title) {
+                    Text(String(count)).monospacedDigit()
+                }
+            }
+        }
+    }
+
+    private var defaultAppearance: some View {
+        SettingsGroup(
+            aggregationText(localization, "默认外观", "Default appearance"),
+            revealID: "general.group.appearance"
+        ) {
+            SettingsRow(
+                "menubar.rectangle", tint: .indigo,
+                title: localization.string(.settingsIconSize),
+                subtitle: aggregationText(
+                    localization,
+                    "应用于主图标和跟随默认大小的图标，保留单独设置的大小。",
+                    "Applies to the main icon and icons using the default size. Custom sizes stay unchanged."
+                )
+            ) {
+                HStack(spacing: 8) {
+                    Slider(
+                        value: Binding(get: { store.iconSize }, set: { store.iconSize = $0.rounded() }),
+                        in: SettingsStore.iconSizeRange, step: 1
+                    )
+                    .controlSize(.small)
+                    .accessibilityLabel(localization.string(.settingsIconSize))
+                    .accessibilityValue(localization.format(.settingsIconSizeAccessibilityValue, Int(store.iconSize)))
+                    Text("\(Int(store.iconSize)) pt")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: SettingsMetrics.menuPickerWidth)
+            }
+        }
     }
 
     private var systemGroup: some View {

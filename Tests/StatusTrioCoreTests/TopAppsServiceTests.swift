@@ -426,6 +426,9 @@ struct TopAppsServiceTests {
         service.setDemand(nil)
         #expect(service.observable.state == .idle)
         await sampler.releaseNextRead()
+        // The sampler resumes first. Wait for the MainActor to finish its reset before
+        // checking that the read slot was released, even under full-suite contention.
+        try await waitFor { await !service.isReadInFlightForTesting }
         try await Task.sleep(for: .milliseconds(30))
         #expect(await sampler.readCount() == 1)
         #expect(!service.isReadInFlightForTesting)

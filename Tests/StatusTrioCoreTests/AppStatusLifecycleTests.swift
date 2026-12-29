@@ -35,12 +35,13 @@ struct AppStatusLifecycleTests {
         let first = try #require(bar.made.first)
         #expect(first.autosaveName == markers[0])
         runtime.updateApplications([app("b")], running: [])
-        #expect(first.autosaveName == nil && !first.isVisible)
+        #expect(first.autosaveName == markers[0] && first.isVisible)
+        #expect(bar.made.count == 3)
         #expect(defaults.integer(forKey: keys[0]) == 55)
         #expect(defaults.bool(forKey: visibleKey))
         runtime.updateApplications([app("a"), app("b")], running: [])
-        let restored = try #require(bar.made.last)
-        #expect(restored !== first && restored.autosaveName == markers[0])
+        let restored = try #require(bar.made.first)
+        #expect(restored === first && restored.autosaveName == markers[0])
         #expect(restored.isVisible && restored.visibilityHistory.isEmpty)
         groups.remove(iconID: groups.icons[0].id)
         store.setAppStatusGroups(groups)
@@ -92,7 +93,7 @@ struct AppStatusLifecycleTests {
         #expect(output.summary(text).hasSuffix(text.string(.settingsBottomIndicatorSourceBattery) + " · 88%"))
     }
 
-    @Test func migrationToOccupiedPositionKeepsExplicitChoices() {
+    @Test func reuseAtOccupiedPositionKeepsOriginalChoices() {
         var groups = AppStatusConfiguration()
         var member = AppStatusMember(id: "chat", team: nil, position: 1, signals: [.messages], colors: ["active": .white])
         groups.bind(member, to: nil)
@@ -100,7 +101,9 @@ struct AppStatusLifecycleTests {
         let destination = groups.icons[1].id
         member.position = 0
         groups.bind(member, to: destination, confirmed: true, supported: [.running, .messages])
-        #expect(groups.owner(of: member.id)?.members.last == member)
+        #expect(groups.icons[0].members.first?.position == 1)
+        #expect(groups.icons[0].members.first?.colors["active"] == .white)
+        #expect(groups.icons[1].members.last?.position == 0)
     }
 
     @Test func cachedPortableAndAmbiguousInstallations() async throws {

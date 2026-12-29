@@ -290,6 +290,14 @@ detailed release and recovery rules.
   attachment, capture or input. The project owns test cases, steps,
   assertions, acceptance and reports; the skill governs non-disruptive
   execution only.
+- For UI changes, run the isolated development build and use Computer Use
+  to capture and inspect the affected windows after transitions settle.
+  Check layout, labels and the results of relevant interactions. Include
+  the actual Menu Bar and Dock when affected and safely observable.
+  A build, window bounds, AX tree or in-app preview alone cannot establish
+  visual acceptance of another surface. Record the build, pages inspected,
+  findings and any blocked or untested steps in the change's Markdown
+  verification report. Keep screenshots local unless sharing is authorized.
 - Bind to a verified, still-owned Debug background test instance when
   suitable: `bash scripts/launch-computer-use.sh --reuse [--display secondary]`,
   or without `--reuse` when a launch or rebuild is needed. A Bundle ID collision

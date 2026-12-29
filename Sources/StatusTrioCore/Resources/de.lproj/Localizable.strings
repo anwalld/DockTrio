@@ -804,8 +804,8 @@
 "settings.appleBackgroundRefresh.interval" = "Intervall für Batterieaktualisierungen im Hintergrund";
 "settings.appleBackgroundRefresh.intervalValue" = "%d Minute(n)";
 
-"settings.shortcut.title" = "Statusfenster öffnen";
-"settings.shortcut.description" = "Öffnet dasselbe Statusfenster aus jeder App über einen globalen Kurzbefehl. Einige Kurzbefehle können von der Eingabemethode oder einer anderen App abgefangen werden.";
+"settings.shortcut.title" = "Übersicht der App-Gruppen öffnen";
+"settings.shortcut.description" = "Kehre aus jeder App zur Übersicht zurück. Einige Kurzbefehle werden möglicherweise von einer Eingabemethode oder einer anderen App abgefangen.";
 "settings.shortcut.record" = "Aufnehmen";
 "settings.shortcut.change" = "Kurzbefehl ändern";
 "settings.shortcut.notSet" = "Nicht festgelegt";
