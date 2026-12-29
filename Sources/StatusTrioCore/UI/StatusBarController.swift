@@ -2626,7 +2626,11 @@ final class StatusBarController: NSObject {
         }
 
         window.setFrameOrigin(origin)
-        window.orderFront(nil)
+        // The background panel only needs the anchor for coordinate conversion.
+        // Ordering this transparent 1 pt window exposes it as a second AX target.
+        if !(backgroundUITesting.isEnabled && backgroundUITesting.opensStatusPanel) {
+            window.orderFront(nil)
+        }
         return window.contentView ?? window.contentViewController?.view ?? NSView()
     }
 

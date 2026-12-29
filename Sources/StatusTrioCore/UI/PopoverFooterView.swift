@@ -48,15 +48,6 @@ struct PopoverFooterView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    if let developmentCodename = AppMetadata.developmentCodename {
-                        Text(developmentCodename)
-                            .font(.caption2)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .layoutPriority(1)
-                    }
-
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)

@@ -268,6 +268,25 @@ final class StatusBarMemoryPressureTests: VisibleUITestCase {
         )
     }
 
+    func testBackgroundPanelKeepsItsPositioningWindowOffscreen() throws {
+        let harness = try StatusBarPressureHarness(
+            isVisible: false,
+            backgroundUITesting: .init(arguments: ["--background-ui-testing", "--test-open-status-panel"])
+        )
+        defer { harness.cleanUp() }
+
+        harness.controller.presentStatusPanelForBackgroundTesting()
+        let panel = harness.controller.popoverForTesting
+        let anchor = try XCTUnwrap(harness.controller.popoverAnchorWindowForTesting)
+        XCTAssertTrue(panel.isShown)
+        XCTAssertFalse(anchor.isVisible)
+        XCTAssertFalse(panel.isKeyWindow)
+        XCTAssertFalse(harness.didActivateApplication)
+        panel.close()
+        waitUntilClosed(panel)
+        XCTAssertNil(harness.controller.popoverAnchorWindowForTesting)
+    }
+
     func testShortcutPresentationTogglesAndCleansItsFallbackAnchor() throws {
         let harness = try StatusBarPressureHarness(isVisible: false)
         defer { harness.cleanUp() }
@@ -382,7 +401,11 @@ private final class StatusBarPressureHarness {
     var didActivateApplication: Bool { activationProbe.didActivate }
     private let suiteName: String
 
-    init(isVisible: Bool = true, isApplicationRegular: Bool = false) throws {
+    init(
+        isVisible: Bool = true,
+        isApplicationRegular: Bool = false,
+        backgroundUITesting: BackgroundUITestingConfiguration = .disabled
+    ) throws {
         suiteName = "StatusTrioCoreTests.StatusBarMemoryPressure.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             throw HarnessError.missingDefaults
@@ -407,6 +430,7 @@ private final class StatusBarPressureHarness {
                 activationProbe.didActivate = true
             },
             isApplicationRegular: { isApplicationRegular },
+            backgroundUITesting: backgroundUITesting,
             renderMenuBarBase: { _, _, _, _ in nil },
             renderMenuBarOverlay: { _, _, _, _, _ in nil }
         )

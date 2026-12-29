@@ -25,6 +25,15 @@ final class SettingsSearchIndexTests: XCTestCase {
         )
     }
 
+    func testBatteryNumberSizeSearchFindsSharedAppearanceSlider() throws {
+        let zh = try makeLocalization(["zh-Hans"])
+        for query in ["顶部数字", "电量数字大小", "顶部电量", "battery percentage size"] {
+            XCTAssertTrue(results(query, zh).contains {
+                $0.section == .appIcon && $0.entry?.reveal == "appIcon.segment.appearance"
+            }, query)
+        }
+    }
+
     func testSearchFindsHomeShortcutTransferAndDefaultSize() throws {
         let zh = try makeLocalization(["zh-Hans"])
         for (query, anchor) in [("首页快捷键", "general.group.quickActions"),
