@@ -940,7 +940,7 @@ final class AppEnvironment {
         )
         settingsWindowController = resolvedSettingsWindowController
         onboardingWindowController.openSettings = { [weak resolvedSettingsWindowController] in
-            resolvedSettingsWindowController?.show()
+            resolvedSettingsWindowController?.show(section: .appGroups)
         }
         let appIconController = AppIconController(
             settings: settings,

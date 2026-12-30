@@ -111,6 +111,22 @@
       "id" : "action.resetIcon",
       "systemSideEffect" : false,
       "title" : "重置图标"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : true,
+        "developmentProfile" : false,
+        "externalRead" : false,
+        "externalWrite" : false,
+        "requiresConfirmation" : true,
+        "systemSideEffect" : true,
+        "transferable" : false,
+        "uiAccessible" : true
+      },
+      "description" : "先行版专用。明确确认功能和配置丢失风险后安装正式版。",
+      "id" : "action.returnToStable",
+      "systemSideEffect" : true,
+      "title" : "退回正式版"
     }
   ],
   "schemaVersion" : 1

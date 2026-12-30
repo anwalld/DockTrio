@@ -41,7 +41,7 @@ struct IconGuideOnboardingView: View {
                 // Small secondary eyebrow so the page-specific heading inside
                 // the content becomes the dominant title instead of competing
                 // with a second full-size title.
-                Text(localization.string(.guideTitle))
+                Text("DockTrio · " + localization.string(.appGroupsTitle))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
 
@@ -53,22 +53,7 @@ struct IconGuideOnboardingView: View {
             .padding(.top, 22)
 
             VStack(alignment: .leading, spacing: 16) {
-                Group {
-                    switch page {
-                    case .anatomy:
-                        IconGuideView(
-                            settings: settings,
-                            isMenuBarHelpPresented: $menuBarHelp.isPresented
-                        )
-                    case .states:
-                        IconGuideStateGalleryView(settings: settings)
-                    case .setup:
-                        IconGuideSetupView(
-                            settings: settings,
-                            statusStore: statusStore
-                        )
-                    }
-                }
+                DockTrioGuidePage(page: page, localization: localization)
             }
             .padding(.horizontal, 28)
             .padding(.top, 14)
@@ -151,7 +136,7 @@ struct IconGuideOnboardingView: View {
 
             // The last page is the setup page, so "Customize…" belongs there:
             // it opens Settings for everything this page does not cover.
-            Button(localization.string(.guideCustomize)) {
+            Button(aggregationText(localization, "打开应用聚合", "Open App Groups")) {
                 completeOnboarding(onCustomize)
             }
                 .opacity(page.isLast ? 1 : 0)
@@ -247,5 +232,52 @@ private struct IconGuideContentHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+private struct DockTrioGuidePage: View {
+    let page: IconGuidePage
+    @ObservedObject var localization: Localization
+
+    private func word(_ zh: String, _ en: String) -> String {
+        aggregationText(localization, zh, en)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            switch page {
+            case .anatomy:
+                heading("circle.hexagongrid", word("把常用应用放进一个图标", "Group your apps in one icon"))
+                step("plus", word("在「应用聚合」点 ＋，新建一个图标。", "In App Groups, click + to create an icon."))
+                step("circle.inset.filled", word("点圆心放入常用应用，点外围的小圆点添加其他应用。", "Choose your main app in the center and add others to the surrounding dots."))
+                step("battery.75percent", word("也可以选择系统与设备，让电量或网络状态和应用一起显示。", "Choose a system or device source to show battery or network status alongside your apps."))
+            case .states:
+                heading("app.badge", word("一眼看出运行状态和未读消息", "See activity and unread messages"))
+                step("paintpalette", word("点已分配的圆点，为运行中和未运行分别选色。共用圆点时，先选应用。", "Click an assigned dot to set running and stopped colors. For a shared dot, select the app first."))
+                step("bell.badge", word("按应用开启未读采集，再设置未读颜色。数据来自程序坞角标。", "Enable unread tracking per app and pick an unread color. Counts come from Dock badges."))
+                step("hand.raised", word("读取角标需要辅助功能权限。你可以稍后在点位设置中授权。", "Reading badges requires Accessibility access. You can grant it later in the dot settings."))
+            case .setup:
+                heading("menubar.rectangle", word("从菜单栏打开控制面板", "Open your panel from the menu bar"))
+                step("slider.horizontal.3", word("在「控制面板」里选择要显示的应用和系统模块。", "Choose which apps and system modules to show in the control panel."))
+                step("cursorarrow.click", word("点击面板里的应用可操作它的菜单栏图标。此操作需要辅助功能权限。", "Click an app in the panel to use its menu bar item. This requires Accessibility access."))
+                step("command", word("按住 ⌘ 在 Mac 菜单栏中拖动图标，应用聚合会跟随这个顺序。", "Hold ⌘ and drag icons in the Mac menu bar. App Groups follows their order."))
+            }
+        }
+        .frame(minHeight: 296, alignment: .topLeading)
+        .padding(.vertical, 16)
+    }
+
+    private func heading(_ symbol: String, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 48)).frame(height: 60).foregroundStyle(Color.accentColor)
+            Text(title).font(.title.bold())
+        }
+    }
+
+    private func step(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: SettingsMetrics.iconSize)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

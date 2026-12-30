@@ -171,6 +171,9 @@ final class MenuBarInstancesController {
             } else {
                 let created = statusBar.makeItem()
                 created.autosaveName = "statusTrio.menuBarInstance.\(instance.id.uuidString)"
+                if instance.content.isRing {
+                    StatusItemPlacement.track(created.button, as: "ring:\(instance.id.uuidString)")
+                }
                 created.hasRemovalBehavior = true
                 items[instance.id] = created
                 handle = created

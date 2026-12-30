@@ -8,9 +8,11 @@ final class AppStatusRuntime: ObservableObject {
     @Published private(set) var apps: [DiscoveredApp] = []
     @Published private(set) var presentations: [AppStatusPresentation] = []
     @Published private(set) var dockScene: IconSceneState?
+    var showControlPanel: ((UUID) -> Void)?
     private var config = AppStatusConfiguration()
     private let defaults: UserDefaults
     private let discovery: AppDiscovery
+    private let menuItemAction = AppStatusMenuItemAction()
     private var subscriptions = Set<AnyCancellable>()
     private var snapshots: AnyPublisher<StatusSnapshot, Never>?
     private var metricSubscription: AnyCancellable?
@@ -165,6 +167,20 @@ final class AppStatusRuntime: ObservableObject {
             let current = found.filter { $0.id != Bundle.main.bundleIdentifier && $0.id != "com.lingsmbp.StatusTrio" }
             updateApplications(current, running: running)
         }
+    }
+
+    func invokePanelEntry(_ app: DiscoveredApp, in iconID: UUID) async -> AppStatusMenuItemAction.Outcome {
+        func isCurrent() -> Bool {
+            !Task.isCancelled && active && apps.contains(app) &&
+                visibleIcons.first(where: { $0.id == iconID })?.panelMembers.contains(where: { app.matches($0) }) == true
+        }
+        guard isCurrent(), await discovery.verify(app), isCurrent() else { return .staleTarget }
+        let result = await menuItemAction.invoke(app)
+        guard isCurrent() else { return .staleTarget }
+        if result == .notRunning {
+            NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { _, _ in }
+        }
+        return result
     }
 
     func openApplication(_ app: DiscoveredApp) {

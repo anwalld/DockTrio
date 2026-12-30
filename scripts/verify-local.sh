@@ -144,21 +144,30 @@ elif [[ "$MODE" == "docs" ]]; then
 else
     run_step "Swift tests + forbidden patterns" bash scripts/test.sh
     run_step "Release build" swift build -c release
-    APP_DIR="$ROOT/dist/StatusTrio.app"
+    # File providers may restore Finder metadata between nested and outer
+    # codesigning. Keep the exact same checks on a fresh local bundle.
+    bundle_path=dist/StatusTrio.app
+    if [[ "${STATUS_TRIO_VERIFY_TEMP_BUNDLE:-0}" == 1 ]]; then
+        unset STATUS_TRIO_VERIFY_TEMP_BUNDLE
+        bundle_path="$(mktemp -d "${TMPDIR:-/tmp}/StatusTrioVerify.XXXXXXXX")/StatusTrio.app"
+    fi
+    APP_DIR="$bundle_path"
+    if [[ "$APP_DIR" != /* ]]; then APP_DIR="$ROOT/$bundle_path"; fi
     if [[ -n "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
         echo "Removing stale local app bundle before verification: $APP_DIR"
         rm -rf "$APP_DIR"
     fi
     run_step "App bundle build" env \
+        APP_OUTPUT_PATH="$APP_DIR" \
         BUNDLE_ID=com.lingsmbp.StatusTrio.dev.verify-local \
         APP_NAME="Status Trio (Verify Local)" \
         UNIVERSAL_BUILD=0 \
         bash scripts/build-app.sh release no-open
     run_step "Platform and SDK contract" bash scripts/verify-platform-version.sh \
-        dist/StatusTrio.app/Contents/MacOS/StatusTrio 13.0 26
+        "$bundle_path/Contents/MacOS/StatusTrio" 13.0 26
     run_step "Gitee mirror scripts (offline)" bash scripts/test-gitee-mirror.sh
-    run_step "Mobile battery bundle" bash scripts/verify-mobile-battery-bundle.sh dist/StatusTrio.app
-    run_step "Privileged helper bundle" bash scripts/verify-privileged-helper-bundle.sh dist/StatusTrio.app
+    run_step "Mobile battery bundle" bash scripts/verify-mobile-battery-bundle.sh "$bundle_path"
+    run_step "Privileged helper bundle" bash scripts/verify-privileged-helper-bundle.sh "$bundle_path"
     if [[ -f "$ROOT/scripts/check-info-plist-version-sync.sh" ]]; then
         run_step "Info.plist version sync" bash scripts/check-info-plist-version-sync.sh
     fi

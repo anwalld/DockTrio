@@ -116,6 +116,7 @@ enum SettingsSemanticCatalog {
 
     static let actions: [SettingsActionDescriptor] = [
         SettingsActionDescriptor(id: "action.checkForUpdates", title: "检查更新", description: "触发一次 Sparkle 更新检查。", systemSideEffect: false, accessPolicy: .uiOnly),
+        SettingsActionDescriptor(id: "action.returnToStable", title: "退回正式版", description: "先行版专用。明确确认功能和配置丢失风险后安装正式版。", systemSideEffect: true, accessPolicy: .restricted),
         SettingsActionDescriptor(id: "action.chargeToFullNow", title: "立即充满电", description: "通过 Helper 立即把充电上限设为 100%。", systemSideEffect: true, accessPolicy: .restricted),
         SettingsActionDescriptor(id: "action.enableLidSleep", title: "启用盒盖不睡眠", description: "通过 Helper 开启合盖不睡眠。", systemSideEffect: true, accessPolicy: .restricted),
         SettingsActionDescriptor(id: "action.requestBluetoothPermission", title: "请求蓝牙权限", description: "弹出系统蓝牙授权提示。", systemSideEffect: true, accessPolicy: .restricted),

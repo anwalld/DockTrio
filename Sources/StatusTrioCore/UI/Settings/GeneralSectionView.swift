@@ -59,7 +59,7 @@ struct GeneralSectionView: View {
             )
             .id("general.group.transfer")
             if !AppMetadata.isDockTrio { analyticsGroup }
-            if updaterManager.canCheckForUpdates {
+            if updaterManager.canCheckForUpdates || updaterManager.isReturningToStable {
                 updatesGroup
             }
         }
@@ -333,7 +333,31 @@ struct GeneralSectionView: View {
                 }
                 .labelsHidden()
                 .settingsMenuPickerWidth()
-                .disabled(updaterManager.sessionInProgress)
+                .disabled(updaterManager.sessionInProgress || updaterManager.isReturningToStable)
+            }
+            if updaterManager.isPreviewBuild {
+                SettingsDivider()
+                SettingsRow(
+                    "arrow.uturn.backward.circle", tint: .orange,
+                    title: aggregationText(localization, "退回正式版", "Return to Stable"),
+                    subtitle: aggregationText(
+                        localization,
+                        "先行版独有的功能将不可用，相关配置可能丢失。建议先导出设置。",
+                        "Preview-only features will be unavailable and their settings may be lost. Export your settings first."
+                    )
+                ) {
+                    if updaterManager.isReturningToStable {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Button(localization.string(.commonCancel)) { updaterManager.cancelReturnToStable() }
+                        }
+                    } else {
+                        Button(aggregationText(localization, "退回正式版…", "Return to Stable…")) {
+                            updaterManager.returnToStable()
+                        }
+                        .disabled(updaterManager.sessionInProgress)
+                    }
+                }
             }
         }
     }

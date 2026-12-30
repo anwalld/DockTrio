@@ -136,15 +136,27 @@ enum StatusItemPlacement {
     static let menuBarOrderDidChangeNotification =
         Notification.Name("dockTrio.menuBarOrderDidChange")
 
-    /// Persisted left-to-right order of items in DockTrio's unified menu-bar preview.
-    static let previewOrderDefaultsKey = "dockTrio.menuBarPreviewOrder"
+    // Keep ownership with the status item controllers. Read the actual AppKit
+    // window coordinates, never write synthetic positions into user defaults.
+    @MainActor private static let buttons = NSMapTable<NSString, NSStatusBarButton>.strongToWeakObjects()
 
-    static func loadPreviewOrder(defaults: UserDefaults = .standard) -> [String] {
-        defaults.stringArray(forKey: previewOrderDefaultsKey) ?? []
+    @MainActor static func track(_ button: NSStatusBarButton?, as key: String) {
+        guard let button else { return }
+        buttons.setObject(button, forKey: key as NSString)
     }
 
-    static func savePreviewOrder(_ order: [String], defaults: UserDefaults = .standard) {
-        defaults.set(order, forKey: previewOrderDefaultsKey)
+    @MainActor static func tracks(_ window: NSWindow) -> Bool {
+        buttons.objectEnumerator()?.allObjects.contains { ($0 as? NSStatusBarButton)?.window === window } == true
+    }
+
+    @MainActor static func currentPositions() -> [String: CGFloat] {
+        var positions = [String: CGFloat]()
+        for case let key as NSString in buttons.keyEnumerator() {
+            guard let window = buttons.object(forKey: key)?.window, window.isVisible,
+                  let screen = window.screen else { continue }
+            positions[key as String] = window.frame.midX - screen.frame.maxX
+        }
+        return positions
     }
 
     /// Writes decreasing `NSStatusItem Preferred Position` offsets (larger =

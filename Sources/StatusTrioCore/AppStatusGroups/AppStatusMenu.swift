@@ -209,6 +209,16 @@ final class AppStatusMenu: NSObject {
 
     func start() {
         guard subscriptions.isEmpty else { return }
+        runtime.showControlPanel = { [weak self] id in
+            guard let self, let item = self.items[id], item.isVisible,
+                  let button = item.button, button.window != nil else { return }
+            self.dismissPanel()
+            self.dismiss()
+            self.presentPanel(for: id, anchor: button, byHover: false)
+            // Only an explicit Settings command moves keyboard focus. Hover
+            // and background presentations must leave the active window alone.
+            if NSApp.isActive, self.panel?.canBecomeKey == true { self.panel?.makeKey() }
+        }
         // An empty projection during startup or shutdown does not mean deletion.
         store.$appStatusGroups.map { Set($0.icons.map(\.id)) }.removeDuplicates()
             .sink { [weak self] ids in self?.syncConfiguration(ids) }
@@ -247,6 +257,7 @@ final class AppStatusMenu: NSObject {
     }
 
     func stop() {
+        runtime.showControlPanel = nil
         subscriptions.removeAll()
         appearance.stop()
         removeHoverMonitoring()
@@ -289,6 +300,7 @@ final class AppStatusMenu: NSObject {
             let item = items[id] ?? provider.makeItem()
             if items[id] == nil {
                 item.autosaveName = "statusTrio.appStatus.\(id.uuidString)"
+                StatusItemPlacement.track(item.button, as: "group:\(id.uuidString)")
                 item.hasRemovalBehavior = false
                 item.button?.target = self
                 item.button?.action = #selector(clicked(_:))
@@ -475,7 +487,7 @@ final class AppStatusMenu: NSObject {
         let style = options.material ?? store.panelBackgroundStyle
         let closePanel: () -> Void = { [weak window] in window?.close() }
         if let interactiveRoot = makeInteractivePanel?(
-               AnyView(AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text)),
+               AnyView(AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text, dismissPanel: closePanel)),
                options,
                window.layoutMetrics,
                closePanel
@@ -593,8 +605,41 @@ private struct AppStatusPanelHeaderContent: View {
     let id: UUID
     @ObservedObject var runtime: AppStatusRuntime
     @ObservedObject var text: Localization
+    let dismissPanel: () -> Void
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
+    @State private var request: Task<Void, Never>?
+    @State private var feedback: (DiscoveredApp, AppStatusMenuItemAction.Outcome)?
+
+    private func invoke(_ row: AppStatusRow) {
+        guard let app = row.app, request == nil else { return }
+        feedback = nil
+        request = Task { @MainActor in
+            let result = await runtime.invokePanelEntry(app, in: id)
+            guard !Task.isCancelled else { return }
+            request = nil
+            switch result {
+            case .invoked, .notRunning: dismissPanel()
+            default: feedback = (app, result)
+            }
+        }
+    }
+
+    private func explanation(_ result: AppStatusMenuItemAction.Outcome) -> String {
+        switch result {
+        case .permissionRequired:
+            aggregationText(text, "要点击菜单栏图标，请在系统设置中允许辅助功能访问。", "Allow Accessibility access in System Settings to click the menu bar icon.")
+        case .ambiguous:
+            aggregationText(text, "无法确定要点击哪个菜单栏图标。", "More than one app or menu bar icon matches.")
+        case .unsupported:
+            aggregationText(text, "没有可点击的菜单栏图标。", "No accessible menu bar icon is available.")
+        case .staleTarget:
+            aggregationText(text, "无法确认应用身份，请重新检查应用。", "Could not verify the app. Check the selected app.")
+        case .unconfirmed:
+            aggregationText(text, "无法确认点击结果，未重复点击。", "The app did not confirm the click. No retry was sent.")
+        case .invoked, .notRunning: ""
+        }
+    }
 
     var body: some View {
         if let output = runtime.presentations.first(where: { $0.id == id }) {
@@ -629,6 +674,18 @@ private struct AppStatusPanelHeaderContent: View {
                         }
                     }
                 }
+                if let (app, result) = feedback, output.panelRows.contains(where: { $0.app == app }) {
+                    HStack {
+                        Text(app.name + " · " + explanation(result)).font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if result.offersOpenApplication {
+                            Button(text.string(.appGroupsOpen)) {
+                                runtime.openApplication(app)
+                                dismissPanel()
+                            }.controlSize(.small).fixedSize()
+                        }
+                    }
+                }
                 let options = output.icon.resolvedPanel
                 let display = options.display
                 if display == .details {
@@ -637,7 +694,7 @@ private struct AppStatusPanelHeaderContent: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: display == .icons ? 40 : 250))], alignment: .leading) {
                         ForEach(output.panelRows) { row in
                             Button {
-                                if let app = row.app { runtime.openApplication(app) }
+                                invoke(row)
                             } label: {
                                 HStack {
                                     AppStatusMemberGlyph(row: row, artwork: runtime.artwork[row.id], size: 28)
@@ -647,7 +704,7 @@ private struct AppStatusPanelHeaderContent: View {
                                     }
                                 }.contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).disabled(row.app == nil)
+                            .buttonStyle(.plain).disabled(row.app == nil || request != nil)
                             .accessibilityLabel(row.name).help(row.name)
                         }
                     }
@@ -658,6 +715,10 @@ private struct AppStatusPanelHeaderContent: View {
                         if item.kind == "divider" { Divider() }
                     }
                 }
+            }
+            .onDisappear {
+                request?.cancel()
+                request = nil
             }
             .fontWeight(output.icon.panelOptions?.bold == true ? .bold : nil)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -673,7 +734,7 @@ private struct AppStatusPanelHeaderContent: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .center, spacing: 10) {
                             Button {
-                                if let app = row.app { runtime.openApplication(app) }
+                                invoke(row)
                             } label: {
                                 HStack(alignment: .center, spacing: 10) {
                                     AppStatusMemberGlyph(
@@ -688,12 +749,12 @@ private struct AppStatusPanelHeaderContent: View {
                                     }
                                     Spacer(minLength: 8)
                                     if row.app != nil {
-                                        Text(text.string(.appGroupsOpen))
+                                        Text(aggregationText(text, "打开", "Open"))
                                             .foregroundStyle(Color.accentColor)
                                             .fixedSize()
                                     }
                                 }.contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(row.app == nil)
+                            }.buttonStyle(.plain).disabled(row.app == nil || request != nil)
 
                             if row.unread?.countsTowardBadge == true {
                                 Button { runtime.clear(iconID: id, app: row.id) } label: {
@@ -742,9 +803,9 @@ private struct AppStatusPanel: View {
         if runtime.presentations.contains(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 12) {
                 ViewThatFits(in: .vertical) {
-                    AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text)
+                    AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text, dismissPanel: dismissPanel)
                         .fixedSize(horizontal: false, vertical: true)
-                    ScrollView { AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text) }
+                    ScrollView { AppStatusPanelHeaderContent(id: id, runtime: runtime, text: text, dismissPanel: dismissPanel) }
                         .frame(height: 360)
                 }
                 .frame(maxHeight: 360)

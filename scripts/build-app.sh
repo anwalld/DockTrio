@@ -263,6 +263,9 @@ if [[ -n "$BUILD_NUMBER" ]]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$CONTENTS/Info.plist"
 fi
 
+if [[ "${DOCKTRIO_UPDATE_CHANNEL:-}" == preview && "$BUNDLE_ID" == com.anwalld.DockTrio ]]; then
+    /usr/libexec/PlistBuddy -c "Add :STUpdateChannel string preview" "$CONTENTS/Info.plist"
+fi
 if [[ -n "$DEVELOPMENT_CODENAME" ]]; then
     /usr/libexec/PlistBuddy -c "Add :STDevelopmentCodename string $DEVELOPMENT_CODENAME" "$CONTENTS/Info.plist"
 fi

@@ -12,6 +12,9 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
             if updateChannel != oldValue { updateChannel.save(to: .standard) }
         }
     }
+    @Published private(set) var isReturningToStable = false
+    private var returnTask: Task<Void, Never>?
+    private var sparkleExtractedUpdate = false
     @Published private(set) var sessionInProgress = false
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var automaticallyChecksForUpdates = false
@@ -83,7 +86,7 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
         #if DEBUG
         return
         #else
-        guard canCheckForUpdates else { return }
+        guard canCheckForUpdates, !isReturningToStable else { return }
         if sessionInProgress {
             // Sparkle can bring an existing update window back to the front.
             updater.checkForUpdates()
@@ -131,6 +134,7 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
     /// update was presented, so the deferral is silent. The postponed check is
     /// re-run when the full-screen session ends.
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        guard !isReturningToStable else { throw CancellationError() }
         guard shouldDeferUpdateCheck(updateCheck) else {
             if updateCheck == .updatesInBackground {
                 didPostponeScheduledCheckForFullScreen = false
@@ -257,6 +261,11 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
         alert.applyingStatusTrioAppearance(.persisted()).runModal()
     }
 
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
+        // Sparkle may schedule installation on quit even after its session ends.
+        sparkleExtractedUpdate = true
+    }
+
     func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
         updateCycle.markInstalling()
     }
@@ -270,5 +279,97 @@ final class UpdaterManager: NSObject, ObservableObject, SPUUpdaterDelegate {
         default:
             break
         }
+    }
+}
+
+extension UpdaterManager {
+    var isPreviewBuild: Bool {
+        AppMetadata.isDockTrio && AppMetadata.developmentCodename == nil
+            && Bundle.main.object(forInfoDictionaryKey: "STUpdateChannel") as? String == UpdateChannel.preview.rawValue
+            && directFeedURLString() == AppMetadata.updateFeed
+    }
+
+    func cancelReturnToStable() {
+        returnTask?.cancel()
+    }
+
+    func returnToStable() {
+        guard isPreviewBuild, canCheckForUpdates, !sessionInProgress, !isReturningToStable else { return }
+        isReturningToStable = true
+        returnTask = Task {
+            defer {
+                isReturningToStable = false
+                returnTask = nil
+            }
+            let localization = Localization()
+            do {
+                guard !sparkleExtractedUpdate,
+                      let raw = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                      let current = Int(raw),
+                      let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
+                else { throw StableRelease.Failure.installationFailed }
+
+                let release = try await StableRelease.latest()
+                try Task.checkCancellation()
+                guard release.build != current, !sessionInProgress else { throw StableRelease.Failure.invalidFeed }
+                let downgrade = release.build < current
+                guard confirmReturn(to: release, downgrade: downgrade, localization: localization) else { return }
+                if !downgrade {
+                    // A newer stable build is an ordinary Sparkle upgrade.
+                    guard canCheckForUpdates, !sessionInProgress,
+                          updateCycle.beginManual(preference: .githubFirst) else { throw StableRelease.Failure.installationFailed }
+                    updateChannel = .stable
+                    isReturningToStable = false
+                    manualUpdatePresentation?.begin()
+                    updater.checkForUpdates()
+                    return
+                }
+
+                let staged = try await release.stage(publicKey: key)
+                do {
+                    try Task.checkCancellation()
+                    guard isPreviewBuild, !sessionInProgress, !sparkleExtractedUpdate else {
+                        throw StableRelease.Failure.installationFailed
+                    }
+                    try release.install(staged, replacing: Bundle.main.bundleURL, currentBuild: current)
+                } catch {
+                    try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
+                    throw error
+                }
+                updateChannel = .stable
+                NSApplication.shared.terminate(nil)
+            } catch {
+                guard !Task.isCancelled else { return }
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = aggregationText(localization, "未退回正式版", "Could not return to stable")
+                alert.informativeText = aggregationText(
+                    localization,
+                    "当前应用和更新渠道未更改。请完成待安装的更新，检查网络与应用目录的写入权限后重试。",
+                    "Your app and update channel are unchanged. Finish any pending updates, check your connection and app folder permissions, then try again."
+                )
+                alert.applyingStatusTrioAppearance(.persisted()).runModal()
+            }
+        }
+    }
+
+    private func confirmReturn(to release: StableRelease, downgrade: Bool, localization: Localization) -> Bool {
+        let version = "\(release.version) (\(release.build))"
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = aggregationText(localization, "退回正式版 \(version)？", "Return to stable \(version)?")
+        let action = downgrade ? aggregationText(
+            localization,
+            "将替换当前应用并退出，请重新打开 DockTrio。先行版应用副本会保留在 ~/Library/Application Support/DockTrio/Backups。此副本不包含设置。",
+            "DockTrio will be replaced and quit. Open it again to use the stable version. A copy of the preview app, without settings, will remain in ~/Library/Application Support/DockTrio/Backups."
+        ) : aggregationText(localization, "将切换到正式渠道并打开更新安装窗口。", "This switches to the stable channel and opens the update installer.")
+        alert.informativeText = aggregationText(
+            localization,
+            "先行版独有的功能将不可用，正式版无法识别的配置可能丢失。建议先取消并导出设置。",
+            "Preview-only features will be unavailable. Settings the stable version cannot read may be lost. Consider cancelling and exporting your settings first."
+        ) + "\n\n" + action
+        alert.addButton(withTitle: localization.string(.commonCancel))
+        alert.addButton(withTitle: aggregationText(localization, "退回正式版", "Return to Stable")).hasDestructiveAction = true
+        return alert.applyingStatusTrioAppearance(.persisted()).runModal() == .alertSecondButtonReturn
     }
 }

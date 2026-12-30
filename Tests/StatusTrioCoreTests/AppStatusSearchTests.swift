@@ -3,6 +3,17 @@ import XCTest
 
 @MainActor
 final class AppStatusSearchTests: XCTestCase {
+    func testTwoColumnCreationSlotsAndLiveMenuOrder() throws {
+        XCTAssertEqual((0...6).map { AppGroupsSettings.creationCount(for: $0) }, [2, 1, 2, 1, 2, 1, 2])
+        var config = AppStatusConfiguration()
+        let id = try XCTUnwrap(config.createIcon())
+        let entries = AppGroupsSettings.previewEntries(config: config, rings: [], showsMain: true, dock: false)
+        let key = "group:\(id.uuidString)"
+        XCTAssertEqual(AppGroupsSettings.ordered(entries, positions: [key: -60, "main": -90]).map(\.id), ["main", key])
+        XCTAssertEqual(AppGroupsSettings.ordered(entries, positions: [key: -90, "main": -60]).map(\.id), [key, "main"])
+        XCTAssertEqual(AppGroupsSettings.ordered(entries, positions: [:]).map(\.id), entries.map(\.id))
+    }
+
     func testPreviewIncludesDockOnlyTargetsOnceAndExcludesHiddenIcons() throws {
         var config = AppStatusConfiguration()
         let id = try XCTUnwrap(config.createIcon())

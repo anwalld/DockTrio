@@ -205,7 +205,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     private func applyLocalization(language: AppLanguage? = nil) {
         maximumContentHeight = 0
         let language = language ?? localization.resolvedLanguage
-        window?.title = localization.string(.guideTitle, language: language)
+        window?.title = "DockTrio · " + localization.string(.appGroupsTitle, language: language)
         window?.contentView?.userInterfaceLayoutDirection = language.nsLayoutDirection
     }
 

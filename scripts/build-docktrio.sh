@@ -10,10 +10,17 @@ cd "$ROOT"
 [[ "$(uname -m)" == arm64 ]] || { echo "Requires native Apple Silicon" >&2; exit 1; }
 APP="$ROOT/dist/DockTrio.app"
 ZIP="DockTrio-$2.zip"
-BASE=https://raw.githubusercontent.com/anwalld/DockTrio/main
+export DOCKTRIO_UPDATE_CHANNEL="${DOCKTRIO_UPDATE_CHANNEL:-stable}"
+case "$DOCKTRIO_UPDATE_CHANNEL" in
+    stable) branch=main ;;
+    preview) branch=preview ;;
+    *) echo "Expected stable or preview" >&2; exit 2 ;;
+esac
+ROOT_URL=https://raw.githubusercontent.com/anwalld/DockTrio
+BASE=$ROOT_URL/$branch
 SIGNER="$ROOT/.build/artifacts/sparkle/Sparkle/bin/sign_update"
 
-python3 - "$1" "$2" "$BASE" <<'PY'
+python3 - "$1" "$2" "$ROOT_URL/main" <<'PY'
 import base64, pathlib, plistlib, sys, xml.etree.ElementTree as ET
 
 version, build, base = sys.argv[1:]
@@ -45,10 +52,12 @@ BUNDLE_ID=com.anwalld.DockTrio APP_NAME=DockTrio APP_VERSION="$1" BUILD_NUMBER="
     bash scripts/build-app.sh release no-open
 [[ "$(lipo -archs "$APP/Contents/MacOS/StatusTrio")" == arm64 ]]
 python3 - "$APP" "$1" "$2" <<'PY'
-import pathlib, plistlib, sys
+import os, pathlib, plistlib, sys
 app, version, build = sys.argv[1:]
 info = plistlib.loads((pathlib.Path(app) / "Contents/Info.plist").read_bytes())
 source = plistlib.loads(pathlib.Path("Support/Info.plist").read_bytes())
+if info.get("STUpdateChannel", "stable") != os.environ["DOCKTRIO_UPDATE_CHANNEL"]:
+    sys.exit("Unexpected update channel")
 expected = dict(CFBundleIdentifier="com.anwalld.DockTrio", CFBundleName="DockTrio",
                 CFBundleVersion=build, CFBundleShortVersionString=version,
                 STIncludesPrivilegedHelper=False, STTelemetryProduction=False,
@@ -84,6 +93,7 @@ print(f'''<?xml version="1.0" encoding="utf-8"?>
     <item>
       <title>DockTrio {version} (arm64)</title>
       <pubDate>{formatdate(usegmt=True)}</pubDate>
+      {"<sparkle:channel>preview</sparkle:channel>" if base.endswith("/preview") else ""}
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>

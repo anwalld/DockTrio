@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 extension AppCondition {
     var titleKey: LocalizationKey {
@@ -89,8 +88,9 @@ struct AppGroupsSettings: View {
     @State private var showSystemTemplates = false
     @State private var showMemberPicker = false
     @State private var showBadgePicker = false
-    @State private var menuBarPreviewOrder: [String] = []
-    @State private var draggingPreviewKey: String?
+    @State private var menuPositions: [String: CGFloat] = [:]
+    @State private var showsSources = false
+    @State private var accessibilityGranted = AccessibilityPermission.isGranted
 
     private struct Pending: Identifiable {
         let id = UUID()
@@ -152,16 +152,22 @@ struct AppGroupsSettings: View {
     private var orderedPreviewEntries: [MenuBarPreviewEntry] {
         let all = Self.previewEntries(config: store.appStatusGroups, rings: ringInstances,
                                       showsMain: store.appIconVisibility.showsMainIcon, dock: store.showsDockIcon)
-        let saved = menuBarPreviewOrder.isEmpty
-            ? StatusItemPlacement.loadPreviewOrder(defaults: store.defaults)
-            : menuBarPreviewOrder
-        guard !saved.isEmpty else { return all }
-        let orderIndex = Dictionary(uniqueKeysWithValues: saved.enumerated().map { ($1, $0) })
-        return all.enumerated().sorted { lhs, rhs in
-            let lRank = orderIndex[lhs.element.storageKey] ?? (saved.count + lhs.offset)
-            let rRank = orderIndex[rhs.element.storageKey] ?? (saved.count + rhs.offset)
-            return lRank < rRank
+        return Self.ordered(all, positions: menuPositions)
+    }
+
+    static func ordered(_ entries: [MenuBarPreviewEntry], positions: [String: CGFloat]) -> [MenuBarPreviewEntry] {
+        entries.enumerated().sorted { lhs, rhs in
+            let a = positions[lhs.element.id] ?? .infinity
+            let b = positions[rhs.element.id] ?? .infinity
+            return a == b ? lhs.offset < rhs.offset : a < b
         }.map(\.element)
+    }
+
+    static func creationCount(for count: Int) -> Int { count.isMultiple(of: 2) ? 2 : 1 }
+
+    private func refreshPositions() {
+        let positions = StatusItemPlacement.currentPositions()
+        if positions != menuPositions { menuPositions = positions }
     }
 
     static func previewEntries(config: AppStatusConfiguration, rings: [MenuBarInstance],
@@ -172,50 +178,6 @@ struct AppGroupsSettings: View {
         }
         if showsMain || (dock && config.dockID == nil) { entries.append(.main) }
         return entries
-    }
-
-    private func commitPreviewOrder(_ keys: [String]) {
-        menuBarPreviewOrder = keys
-        StatusItemPlacement.savePreviewOrder(keys, defaults: store.defaults)
-    }
-
-    private func movePreviewEntry(_ key: String, delta: Int) {
-        var keys = orderedPreviewEntries.map(\.storageKey)
-        guard let index = keys.firstIndex(of: key) else { return }
-        let target = index + delta
-        guard keys.indices.contains(target) else { return }
-        withAnimation(.easeInOut(duration: 0.16)) {
-            keys.swapAt(index, target)
-            commitPreviewOrder(keys)
-        }
-    }
-
-    private struct PreviewDropDelegate: DropDelegate {
-        let targetKey: String
-        let currentKeys: () -> [String]
-        @Binding var draggingKey: String?
-        let onCommit: ([String]) -> Void
-
-        func dropEntered(info: DropInfo) {
-            guard let draggingKey, draggingKey != targetKey else { return }
-            var keys = currentKeys()
-            guard let from = keys.firstIndex(of: draggingKey),
-                  let to = keys.firstIndex(of: targetKey) else { return }
-            withAnimation(.easeInOut(duration: 0.14)) {
-                let item = keys.remove(at: from)
-                keys.insert(item, at: to)
-                onCommit(keys)
-            }
-        }
-
-        func performDrop(info: DropInfo) -> Bool {
-            draggingKey = nil
-            return true
-        }
-
-        func dropUpdated(info: DropInfo) -> DropProposal? {
-            DropProposal(operation: .move)
-        }
     }
 
     var body: some View {
@@ -254,8 +216,23 @@ struct AppGroupsSettings: View {
         }
         .environment(\.settingsSearchReveal, pageReveal)
         .onAppear {
-            menuBarPreviewOrder = StatusItemPlacement.loadPreviewOrder(defaults: store.defaults)
+            refreshPositions()
             revealSetting()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMoveNotification)) { notification in
+            if let window = notification.object as? NSWindow, StatusItemPlacement.tracks(window) {
+                refreshPositions()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { _ in
+            refreshPositions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { _ in
+            refreshPositions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            accessibilityGranted = AccessibilityPermission.isGranted
+            refreshPositions()
         }
         .onChange(of: selectedIconID) { _ in selectedSlot = 0; closeSlot() }
         .onChange(of: selectedIcon?.pointCount) { count in
@@ -331,7 +308,7 @@ struct AppGroupsSettings: View {
     private var pinnedMenuBarPreview: some View {
         let appearance = MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkPreview) ?? .currentDrawing()
         let scale = displayScale
-        let entries = orderedPreviewEntries
+        let entries = orderedPreviewEntries.filter { menuPositions[$0.id] != nil }
         return VStack(spacing: 8) {
             MenuBarPreviewBar(status: .placeholder, isDarkBackground: isDarkPreview, statusIconContent: {
                 AnyView(ViewThatFits(in: .horizontal) {
@@ -343,30 +320,16 @@ struct AppGroupsSettings: View {
             }) {
                 PreviewAppearanceToggle(isDarkBackground: isDarkPreviewBinding, localization: localization)
             }
-            Text(word("点击图标编辑，拖动或右键调整首页顺序",
-                      "Click to edit. Drag or right-click to reorder cards."))
+            Text(word("点击图标编辑。要调整顺序，请按住 ⌘ 在 Mac 菜单栏中拖动图标。",
+                      "Click to edit. Hold ⌘ and drag in the Mac menu bar to reorder."))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func previewIcons(_ entries: [MenuBarPreviewEntry], appearance: NSAppearance, scale: CGFloat) -> some View {
         HStack(spacing: 4) {
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+            ForEach(entries) { entry in
                 previewEntryTile(entry: entry, appearance: appearance, scale: scale)
-                    .contextMenu {
-                        Button(word("左移", "Move left")) { movePreviewEntry(entry.storageKey, delta: -1) }
-                            .disabled(index == 0)
-                        Button(word("右移", "Move right")) { movePreviewEntry(entry.storageKey, delta: 1) }
-                            .disabled(index + 1 == entries.count)
-                    }
-                    .onDrag {
-                        draggingPreviewKey = entry.storageKey
-                        return NSItemProvider(object: entry.storageKey as NSString)
-                    }
-                    .onDrop(of: [UTType.text], delegate: PreviewDropDelegate(
-                        targetKey: entry.storageKey, currentKeys: { orderedPreviewEntries.map(\.storageKey) },
-                        draggingKey: $draggingPreviewKey, onCommit: { commitPreviewOrder($0) }
-                    ))
             }
         }
     }
@@ -512,11 +475,13 @@ struct AppGroupsSettings: View {
         let dock = store.showsDockIcon
         let hidden = config.icons.filter { !config.isDisplayed($0, dock: dock) }
         let systemVisible = store.appIconVisibility.showsMainIcon || (dock && config.dockID == nil)
-        let columns = [GridItem(.adaptive(minimum: 300), spacing: 16)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 16), count: 2)
+        let entries = orderedPreviewEntries
+        let combined = Self.creationCount(for: entries.count) == 1
         return VStack(alignment: .leading, spacing: 14) {
             Text(word("正在显示", "Visible")).font(.headline)
             LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(orderedPreviewEntries) { entry in
+                ForEach(entries) { entry in
                     switch entry {
                     case .main: systemCard
                     case .ring(let instance): ringInstanceOverviewCard(instance)
@@ -524,7 +489,7 @@ struct AppGroupsSettings: View {
                     }
                 }
                 Button { showAppTemplates = true } label: {
-                    creationCard(word("新建应用聚合", "New app group"))
+                    creationCard(combined ? word("新建图标", "New icon") : word("新建应用聚合", "New app group"))
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $showAppTemplates) {
@@ -538,23 +503,31 @@ struct AppGroupsSettings: View {
                         }
                     } else {
                         VStack(spacing: 8) {
+                            if combined { Text(word("应用聚合", "App group")).font(.headline) }
                             Button(word("空白图标", "Blank icon")) {
                                 showAppTemplates = false
                                 create()
                             }
                             Button(localization.string(.appGroupsTitle)) { showCreateCardPicker = true }
                                 .disabled(runtime.apps.isEmpty)
-                        }.padding(12)
+                            if combined {
+                                Divider()
+                                Text(word("系统聚合", "System group")).font(.headline)
+                                systemTemplates
+                            }
+                        }.padding(12).fixedSize()
                     }
                 }
                 .onChange(of: showAppTemplates) { if !$0 { showCreateCardPicker = false } }
                 .settingsRowAnchor("appGroups.new")
-                Button { showSystemTemplates = true } label: {
-                    creationCard(word("新建系统聚合", "New system group"))
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showSystemTemplates) {
-                    systemTemplates
+                if !combined {
+                    Button { showSystemTemplates = true } label: {
+                        creationCard(word("新建系统聚合", "New system group"))
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showSystemTemplates) {
+                        systemTemplates
+                    }
                 }
             }
             ForEach(store.menuBarInstances.instances.filter { !$0.content.isRing && $0.isEnabled }) { instance in
@@ -578,15 +551,18 @@ struct AppGroupsSettings: View {
     private var systemTemplates: some View {
         VStack(spacing: 8) {
             Button(localization.string(.collectionGroupSystem)) {
+                showAppTemplates = false
                 showSystemTemplates = false
                 createRingInstance()
             }
             .disabled(store.menuBarInstances.instances.count >= IconInstancesListModel.limit)
             Button(word("电池状态", "Battery")) {
+                showAppTemplates = false
                 showSystemTemplates = false
                 create(.battery, [.battery])
             }
             Button(word("实时网速", "Network speed")) {
+                showAppTemplates = false
                 showSystemTemplates = false
                 var instance = MenuBarPreset.network.makeInstance()
                 instance.name = localization.string(.menuBarPresetNetwork)
@@ -596,10 +572,12 @@ struct AppGroupsSettings: View {
             }
             .disabled(store.menuBarInstances.instances.count >= IconInstancesListModel.limit)
             Button(word("网络", "Network")) {
+                showAppTemplates = false
                 showSystemTemplates = false
                 create(.none, [.network])
             }
             Button(word("硬件监控", "Hardware monitor")) {
+                showAppTemplates = false
                 showSystemTemplates = false
                 create(.none, [.hardwareMonitor])
             }
@@ -698,6 +676,9 @@ struct AppGroupsSettings: View {
     @ViewBuilder
     private func actions(_ icon: AppStatusIcon) -> some View {
         Button(word("编辑图标", "Edit icon")) { selectedIconID = icon.id }
+        if icon.showsInMenuBar, let showPanel = runtime.showControlPanel {
+            Button(word("打开控制面板", "Open Control Panel")) { showPanel(icon.id) }
+        }
         Button(word("重命名", "Rename")) { draftName = icon.displayName; renaming = icon.id }
         Button(word("复制图标", "Duplicate icon")) {
             edit { _ = $0.createIcon(copying: icon, name: icon.displayName + word(" 副本", " copy")) }
@@ -1237,6 +1218,7 @@ struct AppGroupsSettings: View {
     }
 
     private func openSlot(_ slot: Int, app: String?) {
+        showsSources = false
         selectedSlot = slot
         editingApp = app
         editingSlot = slot
@@ -1291,6 +1273,37 @@ struct AppGroupsSettings: View {
         }
         AppGroupMagnifiedPreview(scene: output?.scene ?? fallbackScene(for: icon), isDark: isDarkPreview)
             .frame(maxWidth: .infinity)
+        if members.count > 1 {
+            SettingsGroup {
+                ForEach(members) { member in
+                    SettingsRow(title: runtime.apps.first { $0.matches(member) }?.name ?? member.id) {
+                        Button { editingApp = member.id } label: {
+                            Image(systemName: member.id == (current ?? members.first)?.id ? "checkmark" : "chevron.right")
+                        }.accessibilityLabel(word("编辑", "Edit"))
+                    }
+                }
+            }
+        }
+        if let member = current ?? members.first {
+            SettingsGroup {
+                memberRow(member, icon: icon, output: output)
+            }
+            SettingsGroup(word("未读采集与权限", "Unread badges and permissions")) {
+                SettingsHintRow(text: localization.string(.appGroupsDockBadgeHint))
+                badgePermission
+            }
+        }
+        if members.isEmpty && current == nil {
+            sourcePicker(icon, slot: slot)
+        } else {
+            DisclosureGroup(word("添加应用或选择系统与设备", "Add an app or choose a system source"),
+                            isExpanded: $showsSources) {
+                sourcePicker(icon, slot: slot)
+            }
+        }
+    }
+
+    private func sourcePicker(_ icon: AppStatusIcon, slot: Int) -> some View {
         // Let the system rows determine the shared height. The app list scrolls
         // inside that proposal, including when longer labels make a row taller.
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
@@ -1300,51 +1313,35 @@ struct AppGroupsSettings: View {
                 Text(word("系统与设备", "System & devices")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
             }
             GridRow(alignment: .center) {
-                SettingsGroup {
-                    AppStatusSearchablePickerPopover(
-                        targetIcon: icon, listOnly: $listOnly, store: store, runtime: runtime,
-                        placeholder: searchAppsPlaceholder, localization: localization,
-                        fixedPosition: slot, embedded: true
-                    ) { app, _ in
-                        addOrMoveApp(app, to: icon, requestedSlot: slot, openCreatedDetail: false)
+                // A macOS nested ScrollView can propose its full document height
+                // even in an unsized grid cell. Keep it out of row measurement.
+                Color.clear
+                    .gridCellUnsizedAxes(.vertical)
+                    .overlay {
+                        SettingsGroup {
+                            AppStatusSearchablePickerPopover(
+                                targetIcon: icon, listOnly: $listOnly, store: store, runtime: runtime,
+                                placeholder: searchAppsPlaceholder, localization: localization,
+                                fixedPosition: slot, embedded: true
+                            ) { app, _ in
+                                addOrMoveApp(app, to: icon, requestedSlot: slot, openCreatedDetail: false)
+                            }
+                        }
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .gridCellUnsizedAxes(.vertical)
                 Text(word("或", "or")).font(.headline).foregroundStyle(.secondary)
                 slotOptions(icon, showPicker: false).frame(maxWidth: .infinity)
-            }
-        }
-        if members.count > 1 {
-            SettingsGroup {
-                ForEach(members) { member in
-                    SettingsRow(title: runtime.apps.first { $0.matches(member) }?.name ?? member.id) {
-                        Button { editingApp = member.id } label: {
-                            Image(systemName: member.id == editingApp ? "checkmark" : "chevron.right")
-                        }.accessibilityLabel(word("编辑", "Edit"))
-                    }
-                }
-            }
-        }
-        if let member = current ?? (members.count == 1 ? members.first : nil) {
-            SettingsGroup {
-                memberRow(member, icon: icon, output: output)
-            }
-            if member.readsBadge {
-                SettingsGroup {
-                    SettingsHintRow(text: localization.string(.appGroupsDockBadgeHint))
-                    if output?.needsBadgePermission == true {
-                        badgePermission
-                    }
-                }
             }
         }
     }
 
     private var badgePermission: some View {
         SettingsRow(title: localization.string(.appGroupsAccessibility)) {
-            Button(localization.string(.appGroupsRequestAccess)) {
-                AccessibilityPermission.requestAccessibilityGrant()
+            if accessibilityGranted {
+                Label(word("已授权", "Granted"), systemImage: "checkmark.circle")
+            } else {
+                Button(localization.string(.appGroupsRequestAccess)) {
+                    accessibilityGranted = AccessibilityPermission.requestAccessibilityGrant()
+                }
             }
             Button(localization.string(.personalPermissionOpen)) { AccessibilityPermission.openSettings() }
         }

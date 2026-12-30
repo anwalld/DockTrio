@@ -540,3 +540,7 @@ publication: panel, menu bar and Dock redraw at most once per interval, while
 ## 0.1.1 聚合来源
 
 图标可混合应用和已有快照中的电量、充电、网络、音量及亮度，保存四种样式、重复位置及状态优先级。独立角标来源无需占用位置。读取 Dock 角标仍需逐项开启和辅助功能权限。清除提醒按应用同步，仅影响本机显示。单图导入默认隐藏，不接管第三方菜单栏。
+
+### DockTrio 先行版回退
+
+`action.returnToStable` 仅在先行包中由用户确认执行。它是本机安装操作，不是可导出偏好，也不能由开发配置触发。单独切换更新渠道不会降级。
